@@ -9,16 +9,20 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"golang.org/x/crypto/bcrypt"
 
 	catalogapp "github.com/dylantranee/manga-hub/internal/catalog/app"
 	catalogdomain "github.com/dylantranee/manga-hub/internal/catalog/domain"
+	identityapp "github.com/dylantranee/manga-hub/internal/identity/app"
 	identitydomain "github.com/dylantranee/manga-hub/internal/identity/domain"
 	identityinfra "github.com/dylantranee/manga-hub/internal/identity/infra"
+	"github.com/dylantranee/manga-hub/internal/platform/sqlite"
 )
 
 func init() { gin.SetMode(gin.TestMode) }
@@ -47,19 +51,33 @@ func (f *fakeNotifier) NotifyChapterReleased(_ context.Context, ev catalogdomain
 type harness struct {
 	router   http.Handler
 	tokens   *identityinfra.TokenService
+	accounts *identityapp.Accounts
 	notifier *fakeNotifier
 }
 
-func newHarness(catalogErr error) harness {
+// newHarness builds the real router with the real identity stack on a
+// temp-dir SQLite database; only the catalog and the notifier are fakes.
+func newHarness(t *testing.T, catalogErr error) harness {
+	t.Helper()
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	tokens := identityinfra.NewTokenService([]byte("test-secret"), time.Hour)
+	db, err := sqlite.Open(filepath.Join(t.TempDir(), "backend.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { db.Close() })
+	accounts, err := newAccounts(db, tokens, bcrypt.MinCost)
+	if err != nil {
+		t.Fatal(err)
+	}
 	n := &fakeNotifier{}
 	r := newRouter(routerDeps{
 		Verifier: tokens,
+		Accounts: accounts,
 		Release:  catalogapp.NewReleaseChapters(&fakeCatalog{err: catalogErr}, n, log),
 		Log:      log,
 	})
-	return harness{router: r, tokens: tokens, notifier: n}
+	return harness{router: r, tokens: tokens, accounts: accounts, notifier: n}
 }
 
 func (h harness) token(t *testing.T, admin bool) string {
@@ -100,7 +118,7 @@ func errorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
 }
 
 func TestHealthNeedsNoAuth(t *testing.T) {
-	rec := newHarness(nil).do("GET", "/api/health", "", "")
+	rec := newHarness(t, nil).do("GET", "/api/health", "", "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok"`) {
 		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
 	}
@@ -109,7 +127,7 @@ func TestHealthNeedsNoAuth(t *testing.T) {
 const releasePath = "/api/admin/manga/one-piece/release"
 
 func TestReleaseRejectsMissingOrBadToken(t *testing.T) {
-	h := newHarness(nil)
+	h := newHarness(t, nil)
 	for name, header := range map[string]string{
 		"no header":  "",
 		"bad token":  "Bearer not-a-jwt",
@@ -134,7 +152,7 @@ func TestReleaseRejectsMissingOrBadToken(t *testing.T) {
 }
 
 func TestReleaseForbiddenForNonAdmin(t *testing.T) {
-	h := newHarness(nil)
+	h := newHarness(t, nil)
 	// The admin check comes before body validation, so an invalid body is 403 too.
 	for _, body := range []string{`{"total_chapters":1101}`, `{}`} {
 		rec := h.do("POST", releasePath, h.token(t, false), body)
@@ -148,7 +166,7 @@ func TestReleaseForbiddenForNonAdmin(t *testing.T) {
 }
 
 func TestReleaseRejectsBadBody(t *testing.T) {
-	h := newHarness(nil)
+	h := newHarness(t, nil)
 	cases := map[string]struct{ body, code string }{
 		"empty":         {"", "invalid_body"},
 		"not json":      {"chapters please", "invalid_body"},
@@ -186,7 +204,7 @@ func TestReleaseMapsCatalogErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.err.Error(), func(t *testing.T) {
-			h := newHarness(fmt.Errorf("wrapped: %w", tc.err))
+			h := newHarness(t, fmt.Errorf("wrapped: %w", tc.err))
 			rec := h.do("POST", releasePath, h.token(t, true), `{"total_chapters":1101}`)
 			if rec.Code != tc.want || errorCode(t, rec) != tc.code {
 				t.Fatalf("got %d %s, want %d %s", rec.Code, rec.Body.String(), tc.want, tc.code)
@@ -199,7 +217,7 @@ func TestReleaseMapsCatalogErrors(t *testing.T) {
 }
 
 func TestReleaseSucceedsAndNotifies(t *testing.T) {
-	h := newHarness(nil)
+	h := newHarness(t, nil)
 	rec := h.do("POST", releasePath, h.token(t, true), `{"total_chapters":1101}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
@@ -224,7 +242,7 @@ func TestReleaseSucceedsAndNotifies(t *testing.T) {
 }
 
 func TestWebSocketRouteRequiresAuthBeforeUpgrade(t *testing.T) {
-	h := newHarness(nil)
+	h := newHarness(t, nil)
 	upgrade := func(token string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("GET", "/ws", nil)
 		req.Header.Set("Connection", "Upgrade")
@@ -250,21 +268,167 @@ func TestWebSocketRouteRequiresAuthBeforeUpgrade(t *testing.T) {
 }
 
 func TestUnknownRouteUsesErrorEnvelope(t *testing.T) {
-	rec := newHarness(nil).do("GET", "/api/nope", "", "")
+	rec := newHarness(t, nil).do("GET", "/api/nope", "", "")
 	if rec.Code != http.StatusNotFound || errorCode(t, rec) != "not_found" {
 		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
 	}
 }
 
 func TestPanicUsesErrorEnvelope(t *testing.T) {
-	h := newHarness(nil)
+	h := newHarness(t, nil)
 	// A nil Release use case panics inside the handler.
-	r := newRouter(routerDeps{Verifier: h.tokens, Release: nil, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	r := newRouter(routerDeps{Verifier: h.tokens, Accounts: h.accounts, Release: nil, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	req := httptest.NewRequest("POST", releasePath, strings.NewReader(`{"total_chapters":1101}`))
 	req.Header.Set("Authorization", "Bearer "+h.token(t, true))
 	rec := httptest.NewRecorder()
 	r.ServeHTTP(rec, req)
 	if rec.Code != http.StatusInternalServerError || errorCode(t, rec) != "internal" {
 		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+// userBody decodes {"user":{...}} or the user inside a login response.
+type userJSON struct {
+	ID       string `json:"id"`
+	Username string `json:"username"`
+	IsAdmin  bool   `json:"is_admin"`
+}
+
+func TestRegisterCreatesAccount(t *testing.T) {
+	h := newHarness(t, nil)
+	rec := h.do("POST", "/api/auth/register", "", `{"username":"alice","password":"secret123"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, body %s, want 201", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		User userJSON `json:"user"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.HasPrefix(body.User.ID, "u_") || body.User.Username != "alice" || body.User.IsAdmin {
+		t.Fatalf("user = %+v", body.User)
+	}
+	if strings.Contains(rec.Body.String(), "secret123") || strings.Contains(rec.Body.String(), "password") {
+		t.Fatalf("response leaks the password: %s", rec.Body.String())
+	}
+}
+
+type loginJSON struct {
+	Token string   `json:"token"`
+	User  userJSON `json:"user"`
+}
+
+func (h harness) login(t *testing.T, username, password string) (*httptest.ResponseRecorder, loginJSON) {
+	t.Helper()
+	rec := h.do("POST", "/api/auth/login", "", fmt.Sprintf(`{"username":%q,"password":%q}`, username, password))
+	var body loginJSON
+	if rec.Code == http.StatusOK {
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return rec, body
+}
+
+func TestRegisterThenLoginReturnsUsableToken(t *testing.T) {
+	h := newHarness(t, nil)
+	if rec := h.do("POST", "/api/auth/register", "", `{"username":"alice","password":"secret123"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("register: %d %s", rec.Code, rec.Body.String())
+	}
+	rec, body := h.login(t, "alice", "secret123")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login: status = %d, body %s, want 200", rec.Code, rec.Body.String())
+	}
+	if body.Token == "" || !strings.HasPrefix(body.User.ID, "u_") || body.User.Username != "alice" || body.User.IsAdmin {
+		t.Fatalf("login body = %s", rec.Body.String())
+	}
+	claims, err := h.tokens.Verify(body.Token)
+	if err != nil {
+		t.Fatalf("token does not verify: %v", err)
+	}
+	if claims != (identitydomain.Claims{UserID: body.User.ID, Username: "alice", IsAdmin: false}) {
+		t.Fatalf("claims = %+v", claims)
+	}
+	// RequireUser accepts the token; the release route then refuses a non-admin.
+	if rec := h.do("POST", releasePath, body.Token, `{"total_chapters":1101}`); rec.Code != http.StatusForbidden {
+		t.Fatalf("protected route: status = %d, want 403 (authenticated, not admin)", rec.Code)
+	}
+}
+
+func TestLoginRejectsWrongPasswordAndUnknownUserAlike(t *testing.T) {
+	h := newHarness(t, nil)
+	if rec := h.do("POST", "/api/auth/register", "", `{"username":"alice","password":"secret123"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("register: %d %s", rec.Code, rec.Body.String())
+	}
+	wrong, _ := h.login(t, "alice", "wrongpass1")
+	unknown, _ := h.login(t, "bob", "secret123")
+	for name, rec := range map[string]*httptest.ResponseRecorder{"wrong password": wrong, "unknown user": unknown} {
+		if rec.Code != http.StatusUnauthorized || errorCode(t, rec) != "invalid_credentials" {
+			t.Fatalf("%s: got %d %s, want 401 invalid_credentials", name, rec.Code, rec.Body.String())
+		}
+	}
+	if wrong.Body.String() != unknown.Body.String() {
+		t.Fatalf("responses differ: %s vs %s", wrong.Body.String(), unknown.Body.String())
+	}
+}
+
+func TestRegisterRejectsDuplicateUsername(t *testing.T) {
+	h := newHarness(t, nil)
+	if rec := h.do("POST", "/api/auth/register", "", `{"username":"alice","password":"secret123"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("register: %d %s", rec.Code, rec.Body.String())
+	}
+	// Surrounding spaces are trimmed, so this is the same username.
+	rec := h.do("POST", "/api/auth/register", "", `{"username":"  alice ","password":"another123"}`)
+	if rec.Code != http.StatusConflict || errorCode(t, rec) != "username_taken" {
+		t.Fatalf("got %d %s, want 409 username_taken", rec.Code, rec.Body.String())
+	}
+	// The original password still works.
+	if rec, _ := h.login(t, "alice", "secret123"); rec.Code != http.StatusOK {
+		t.Fatalf("login after duplicate: %d", rec.Code)
+	}
+}
+
+func TestRegisterRejectsInvalidInput(t *testing.T) {
+	h := newHarness(t, nil)
+	cases := map[string]struct{ body, code string }{
+		"empty username":      {`{"username":"","password":"secret123"}`, "invalid_input"},
+		"whitespace username": {`{"username":"   ","password":"secret123"}`, "invalid_input"},
+		"missing username":    {`{"password":"secret123"}`, "invalid_input"},
+		"33-char username":    {`{"username":"abcdefghijabcdefghijabcdefghijabc","password":"secret123"}`, "invalid_input"},
+		"7-char password":     {`{"username":"alice","password":"secret1"}`, "invalid_input"},
+		"trailing data":       {`{"username":"alice","password":"secret123"} {}`, "invalid_body"},
+		"not json":            {`username=alice`, "invalid_body"},
+		"empty body":          {``, "invalid_body"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			rec := h.do("POST", "/api/auth/register", "", tc.body)
+			if rec.Code != http.StatusBadRequest || errorCode(t, rec) != tc.code {
+				t.Fatalf("got %d %s, want 400 %s", rec.Code, rec.Body.String(), tc.code)
+			}
+		})
+	}
+	// Boundaries that are accepted: a 32-character username and an 8-character password.
+	rec := h.do("POST", "/api/auth/register", "", `{"username":"abcdefghijabcdefghijabcdefghijab","password":"secret12"}`)
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("32-char username, 8-char password: got %d %s, want 201", rec.Code, rec.Body.String())
+	}
+}
+
+func TestLoginRejectsInvalidBody(t *testing.T) {
+	h := newHarness(t, nil)
+	cases := map[string]struct{ body, code string }{
+		"empty username": {`{"username":" ","password":"secret123"}`, "invalid_input"},
+		"empty password": {`{"username":"alice","password":""}`, "invalid_input"},
+		"trailing data":  {`{"username":"alice","password":"secret123"}x`, "invalid_body"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			rec := h.do("POST", "/api/auth/login", "", tc.body)
+			if rec.Code != http.StatusBadRequest || errorCode(t, rec) != tc.code {
+				t.Fatalf("got %d %s, want 400 %s", rec.Code, rec.Body.String(), tc.code)
+			}
+		})
 	}
 }

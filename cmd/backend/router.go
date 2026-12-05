@@ -10,6 +10,7 @@ import (
 	catalogapp "github.com/dylantranee/manga-hub/internal/catalog/app"
 	catalogtransport "github.com/dylantranee/manga-hub/internal/catalog/transport"
 	discussiontransport "github.com/dylantranee/manga-hub/internal/discussion/transport"
+	identityapp "github.com/dylantranee/manga-hub/internal/identity/app"
 	identitydomain "github.com/dylantranee/manga-hub/internal/identity/domain"
 	identitytransport "github.com/dylantranee/manga-hub/internal/identity/transport"
 	"github.com/dylantranee/manga-hub/internal/platform/httpx"
@@ -17,6 +18,7 @@ import (
 
 type routerDeps struct {
 	Verifier identitydomain.TokenVerifier
+	Accounts *identityapp.Accounts
 	Release  *catalogapp.ReleaseChapters
 	Log      *slog.Logger
 }
@@ -33,6 +35,7 @@ func newRouter(d routerDeps) *gin.Engine {
 	r.GET("/api/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
+	identitytransport.RegisterAuthRoutes(r, d.Accounts)
 	requireUser := identitytransport.RequireUser(d.Verifier)
 	catalogtransport.RegisterReleaseRoute(r, requireUser, identitytransport.RequireAdmin(), d.Release)
 	discussiontransport.RegisterRoutes(r, requireUser)
