@@ -11,8 +11,8 @@ import (
 	"github.com/dylantranee/manga-hub/internal/tui/api"
 )
 
-// Browser searches the catalog. Enter in the search box searches; Down or
-// Tab moves to the results; Enter on a result opens Details.
+// Browser searches the catalog. Enter in the search box searches; Ctrl+U
+// clears it; Down or Tab moves to the results; Enter on a result opens Details.
 type Browser struct {
 	deps    Deps
 	details *Details
@@ -52,7 +52,8 @@ func NewBrowser(d Deps, details *Details) *Browser {
 	b.root = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(b.query, 1, 0, true).
 		AddItem(b.msg, 1, 0, false).
-		AddItem(b.results, 0, 1, false)
+		AddItem(b.results, 0, 1, false).
+		AddItem(tview.NewTextView().SetText("Enter Search   Ctrl+U Clear search   Down Results   Esc Back to search"), 1, 0, false)
 	b.root.SetBorder(true).SetTitle(" Manga Browser ")
 	return b
 }
