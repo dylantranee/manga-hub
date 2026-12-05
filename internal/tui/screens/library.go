@@ -46,7 +46,7 @@ func NewLibrary(d Deps) *Library {
 		}
 		return ev
 	})
-	l.table.SetBorder(true).SetTitle(" My Library ")
+	l.table.SetBorder(true).SetTitle(" Entries ")
 
 	l.chapter = tview.NewInputField().SetLabel("Chapter ").SetFieldWidth(8)
 	l.status = tview.NewDropDown().SetLabel("Status ").SetOptions(statuses, nil)
@@ -66,6 +66,7 @@ func NewLibrary(d Deps) *Library {
 		AddItem(l.form, 3, 0, false).
 		AddItem(l.msg, 1, 0, false).
 		AddItem(helpLine("Enter", "Edit selected", "r", "Reload", "Esc", "Back to list"), 1, 0, false)
+	l.root.SetBorder(true).SetTitle(" My Library ")
 	return l
 }
 
