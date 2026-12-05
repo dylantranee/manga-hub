@@ -1,0 +1,166 @@
+package transport_test
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"io"
+	"log/slog"
+	"net"
+	"regexp"
+	"testing"
+	"time"
+
+	identitydomain "github.com/dylantranee/manga-hub/internal/identity/domain"
+	identityinfra "github.com/dylantranee/manga-hub/internal/identity/infra"
+	"github.com/dylantranee/manga-hub/internal/sync/transport"
+)
+
+var testSecret = []byte("test-secret")
+
+func newTokens() *identityinfra.TokenService {
+	return identityinfra.NewTokenService(testSecret, time.Hour)
+}
+
+// startServer runs a server on 127.0.0.1:0 and stops it when the test ends.
+func startServer(t *testing.T, opts ...func(*transport.TCPServer)) *transport.TCPServer {
+	t.Helper()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := transport.NewTCPServer("127.0.0.1:0", newTokens(), log)
+	for _, o := range opts {
+		o(srv)
+	}
+	if err := srv.Listen(); err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- srv.Run(ctx) }()
+	t.Cleanup(func() {
+		cancel()
+		select {
+		case err := <-done:
+			if err != nil {
+				t.Errorf("run: %v", err)
+			}
+		case <-time.After(5 * time.Second):
+			t.Error("server did not stop")
+		}
+	})
+	return srv
+}
+
+type client struct {
+	t    *testing.T
+	conn net.Conn
+	sc   *bufio.Scanner
+}
+
+func dial(t *testing.T, srv *transport.TCPServer) *client {
+	t.Helper()
+	conn, err := net.Dial("tcp", srv.Addr().String())
+	if err != nil {
+		t.Fatalf("dial: %v", err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return &client{t: t, conn: conn, sc: bufio.NewScanner(conn)}
+}
+
+func (c *client) send(line string) {
+	c.t.Helper()
+	if _, err := c.conn.Write([]byte(line + "\n")); err != nil {
+		c.t.Fatalf("write: %v", err)
+	}
+}
+
+// readLine returns the next line, failing the test after 2 seconds.
+func (c *client) readLine() string {
+	c.t.Helper()
+	_ = c.conn.SetReadDeadline(time.Now().Add(2 * time.Second))
+	if !c.sc.Scan() {
+		c.t.Fatalf("read line: %v", c.sc.Err())
+	}
+	return c.sc.Text()
+}
+
+func (c *client) readJSON() map[string]any {
+	c.t.Helper()
+	line := c.readLine()
+	var m map[string]any
+	if err := json.Unmarshal([]byte(line), &m); err != nil {
+		c.t.Fatalf("decode %q: %v", line, err)
+	}
+	return m
+}
+
+// expectClosed asserts the server closes the connection within wait.
+func (c *client) expectClosed(wait time.Duration) {
+	c.t.Helper()
+	_ = c.conn.SetReadDeadline(time.Now().Add(wait))
+	if c.sc.Scan() {
+		c.t.Fatalf("expected close, got line %q", c.sc.Text())
+	}
+	if ne, ok := c.sc.Err().(net.Error); ok && ne.Timeout() {
+		c.t.Fatal("connection still open")
+	}
+}
+
+// expectNothing asserts no line arrives within wait.
+func (c *client) expectNothing(wait time.Duration) {
+	c.t.Helper()
+	_ = c.conn.SetReadDeadline(time.Now().Add(wait))
+	if c.sc.Scan() {
+		c.t.Fatalf("expected nothing, got %q", c.sc.Text())
+	}
+	ne, ok := c.sc.Err().(net.Error)
+	if !ok || !ne.Timeout() {
+		c.t.Fatalf("expected read timeout, got %v", c.sc.Err())
+	}
+}
+
+func token(t *testing.T, userID string) string {
+	t.Helper()
+	tok, err := newTokens().Issue(identitydomain.Claims{UserID: userID, Username: "name-" + userID})
+	if err != nil {
+		t.Fatalf("issue: %v", err)
+	}
+	return tok
+}
+
+// login connects, authenticates as userID and returns the client and its session_id.
+func login(t *testing.T, srv *transport.TCPServer, userID string) (*client, string) {
+	t.Helper()
+	c := dial(t, srv)
+	c.send(`{"type":"auth","token":"` + token(t, userID) + `"}`)
+	m := c.readJSON()
+	if m["type"] != "auth_ok" {
+		t.Fatalf("auth reply = %v, want auth_ok", m)
+	}
+	return c, m["session_id"].(string)
+}
+
+var sessionIDPattern = regexp.MustCompile(`^s_[A-Za-z0-9]+$`)
+
+func TestTCPAuthValidTokenRepliesAuthOK(t *testing.T) {
+	srv := startServer(t)
+	c := dial(t, srv)
+
+	c.send(`{"type":"auth","token":"` + token(t, "u_1") + `"}`)
+	m := c.readJSON()
+
+	if m["type"] != "auth_ok" || m["user_id"] != "u_1" {
+		t.Fatalf("reply = %v, want type auth_ok, user_id u_1", m)
+	}
+	sid, _ := m["session_id"].(string)
+	if !sessionIDPattern.MatchString(sid) {
+		t.Fatalf("session_id = %q, want s_<alnum>", sid)
+	}
+	if len(m) != 3 {
+		t.Fatalf("reply has fields %v, want exactly type, user_id, session_id", m)
+	}
+
+	_, other := login(t, srv, "u_1")
+	if other == sid {
+		t.Fatalf("two sessions share session_id %q", sid)
+	}
+}
