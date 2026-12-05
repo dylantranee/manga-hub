@@ -60,17 +60,6 @@ Processes and data ownership:
 - Open a PR into `main`. `go build ./...`, `go vet ./...` and `go test ./...` must pass. Van Tran reviews and merges.
 - Do not change another owner's context without agreeing first; propose contract changes by editing `docs/CONTRACTS.md` in the PR.
 
-## Test matrix (spec section 8)
+## Test matrix
 
-Filled with real observed results during 13 to 15 Dec; these rows feed report section 3.
-
-| Area | Normal case | Negative / edge case |
-|---|---|---|
-| HTTP / auth | Register, login, protected call succeeds | Wrong password 401; duplicate username 409; user A reads user B's library 403/404 |
-| HTTP / persistence | Restart backend, library still present | |
-| gRPC | TUI search and details served via catalog | Unknown ID 404; catalog stopped gives bounded 503 within the deadline |
-| TCP | Same user, two TUIs: A updates chapter, B shows it without refresh | User C receives nothing; chapter above `total_chapters` rejected 400; client disconnect cleaned up |
-| UDP | Two subscribed TUIs receive `new_chapter` | Unsubscribed TUI receives nothing; dead receiver does not crash server |
-| WebSocket | Alice and Bob chat in `general` | Charlie in another room sees nothing; Bob disconnects, hub continues |
-| Redis | MISS then HIT | Release invalidates key, next read MISS with new count; Redis down falls back to gRPC |
-| Concurrency | `go test -race ./...` clean | |
+[docs/TEST-MATRIX.md](TEST-MATRIX.md) lists every acceptance check from spec section 3, with its evidence (automated test or manual) and whether it is part of the live demo. Observed results are recorded during 13 to 15 Dec and feed report section 3.

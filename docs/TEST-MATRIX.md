@@ -1,0 +1,116 @@
+# MangaHub test matrix
+
+Every acceptance check, traced to the v3.0 spec and to the evidence that proves it. Use it three ways:
+
+- **Done-check for a PR:** a feature PR is complete when its rows have evidence.
+- **Demo script:** rows marked **Demo** are the spec's "Show:" items (section 3); run them live in this order.
+- **Report section 3:** the test table is built from these rows, with the real observed result for each. Record observations only from actual runs (13 to 15 Dec), including failures.
+
+Columns:
+
+- **ID**: `F0n-k`, stable once assigned; cite it in PRs and the report.
+- **Evidence**: an automated test (`TestName`, package in the section header), `planned: <seam>` until it exists, or `manual` for checks only a human can see.
+- **Demo**: part of the live demo.
+
+Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen (F04, F05, partner screens). The release endpoint rows in F04 are Van Tran's.
+
+## F01 Accounts and login (HTTP)
+
+| ID | Check | Expected | Evidence | Demo |
+|---|---|---|---|---|
+| F01-1 | Register a new account from the TUI, then log in | 201, then 200 with JWT; TUI opens Manga Browser | planned: router + TUI | yes |
+| F01-2 | Log in with a wrong password | 401 envelope; TUI shows the error, stays on Login | planned: router | yes |
+| F01-3 | Register an existing username | 409 | planned: router | |
+| F01-4 | Register with empty username or too-short password | 400 | planned: router | |
+| F01-5 | Inspect `users` row after registering | `password_hash` is a bcrypt hash, never the plain password | planned: identity repo | |
+| F01-6 | Protected call with no token, malformed token, expired token, wrong-key token, `alg:none` | 401 envelope | `TestReleaseRejectsMissingOrBadToken`, `TestVerifyRejectsBadTokens` | |
+| F01-7 | User B lists or updates library with own token after user A added entries; also try sending A's user ID in the body | B sees only B's entries; client-supplied user ID ignored | planned: router | |
+| F01-8 | Restart the backend, log in again | Account and library still present | planned: manual restart | yes |
+
+## F02 Manga discovery (HTTP → gRPC)
+
+| ID | Check | Expected | Evidence | Demo |
+|---|---|---|---|---|
+| F02-1 | Search by title from the TUI | Matching list; selectable with keyboard | planned: router + TUI | yes |
+| F02-2 | Select one record | Details show title, author, genres, status, total chapters, description | planned: TUI | yes |
+| F02-3 | Search with no matches | 200 with empty list; TUI shows "no results" | planned: router | yes |
+| F02-4 | `GET /api/manga/unknown-id` | 404 | planned: router | |
+| F02-5 | Backend reads catalog data only through gRPC | Backend has no catalog DB path or `manga` table | manual (code review) | |
+| F02-6 | Stop `cmd/catalog`, search again | 503 within `GRPC_TIMEOUT` (2s); TUI shows a controlled error, no hang | `TestClientEnforcesTimeoutOnSlowServer`, `TestClientReportsUnreachableServerAsUnavailable`; planned: manual | yes |
+
+## F03 Library and progress (HTTP + TCP)
+
+| ID | Check | Expected | Evidence | Demo |
+|---|---|---|---|---|
+| F03-1 | Add a manga to the library | 201; appears in My Library | planned: router | yes |
+| F03-2 | Add the same manga again | 409 (unique `(user_id, manga_id)` constraint) | planned: router + repo | |
+| F03-3 | Add an unknown manga | 404 | planned: router | |
+| F03-4 | Set status to `plan-to-read`, `reading`, `completed`; then `dropped` | First three saved; `dropped` is 400 | planned: router | |
+| F03-5 | Set `current_chapter` to 0 and to `total_chapters` | Saved; `version` increases by 1 each time | planned: router | |
+| F03-6 | Set `current_chapter` to -1 and to `total_chapters + 1` | 400 `invalid_chapter`, nothing saved, no TCP event | planned: router | yes |
+| F03-7 | Two TUIs logged in as the same user; A updates chapter | B shows the new chapter without refresh or polling | planned: TCP integration + manual | yes |
+| F03-8 | User C connected while A updates | C receives nothing | planned: TCP integration | yes |
+| F03-9 | Session that made the update (`X-Session-ID`) | Not echoed back to itself | planned: TCP integration | |
+| F03-10 | TCP client sends nothing for 5s, or a bad token | Server closes; bad token gets `auth_error` | planned: TCP integration | |
+| F03-11 | One session disconnects, A updates again | Remaining sessions still receive; server keeps running | planned: TCP integration | |
+| F03-12 | Client receives an event with a `version` not newer than shown | Ignored | planned: TUI unit | |
+| F03-13 | DB write fails | No TCP event is pushed | planned: app use case | |
+
+## F04 New-chapter notifications (UDP)
+
+| ID | Check | Expected | Evidence | Demo |
+|---|---|---|---|---|
+| F04-1 | Two subscribed TUIs; admin triggers a release | Both show an in-app `new_chapter` notification | planned: UDP integration + manual | yes |
+| F04-2 | A third TUI that never subscribed, or unsubscribed | Receives nothing | planned: UDP integration | yes |
+| F04-3 | Subscribe with an invalid token | `error` reply; address not recorded | planned: UDP integration | |
+| F04-4 | One subscriber's address is dead | Logged and skipped; others still receive; server does not crash | planned: UDP integration | yes |
+| F04-5 | Release as non-admin | 403, catalog not called, nothing sent | `TestReleaseForbiddenForNonAdmin` | |
+| F04-6 | Release with bad body (missing, zero, negative, above int32, trailing data) | 400 | `TestReleaseRejectsBadBody` | |
+| F04-7 | Release unknown manga, count not greater than current, catalog down | 404, 400, 503; no notification | `TestReleaseMapsCatalogErrors`, `TestReleaseDoesNotNotifyWhenCatalogRejects` | |
+| F04-8 | Successful release | 200 with updated manga; notifier called once after `UpdateChapters` | `TestReleaseSucceedsAndNotifies`, `TestReleaseNotifiesAfterCatalogAcceptsIt` | yes |
+| F04-9 | Notifier fails during a release | Release still 200; failure logged | `TestReleaseSucceedsWhenNotifierFails` | |
+
+## F05 Live discussion (WebSocket)
+
+| ID | Check | Expected | Evidence | Demo |
+|---|---|---|---|---|
+| F05-1 | Alice and Bob join `general` and exchange messages | Each sees the other's messages | planned: WS integration + manual | yes |
+| F05-2 | Charlie joins another room | Sees nothing from `general` | planned: WS integration | yes |
+| F05-3 | `chat` to a room the connection has not joined | `error` reply; nobody receives it | planned: WS integration | |
+| F05-4 | Bob disconnects | Room gets `left`; hub keeps serving Alice | planned: WS integration | yes |
+| F05-5 | `/ws` handshake without a token | 401 before upgrade | `TestWebSocketRouteRequiresAuthBeforeUpgrade` | |
+| F05-6 | Messages arrive while the user types | TUI stays responsive | manual | yes |
+
+## F06 Catalog service (gRPC)
+
+| ID | Check | Expected | Evidence | Demo |
+|---|---|---|---|---|
+| F06-1 | `.proto` defines `SearchManga`, `GetManga`, `UpdateChapters`; stubs generated | Committed in `proto/catalog/v1` | manual (merged in #3) | |
+| F06-2 | Catalog runs as its own process with its own SQLite | `cmd/catalog` owns `manga`; backend owns none of it | manual | yes |
+| F06-3 | A TUI search produces a real gRPC call | Visible in catalog log | planned: manual | yes |
+| F06-4 | `GetManga` with an unknown ID | `NotFound` → 404 | `TestClientMapsStatusCodesToDomainErrors`; planned: server | yes |
+| F06-5 | `UpdateChapters` with a count not greater than current | `InvalidArgument` → 400 | `TestClientMapsStatusCodesToDomainErrors`; planned: server | |
+| F06-6 | Every backend call carries a deadline | Slow or stopped catalog → `Unavailable` within `GRPC_TIMEOUT` | `TestClientEnforcesTimeoutOnSlowServer` | yes |
+| F06-7 | Seed import | At least 30 manga across at least 4 genres; imported only when the catalog is empty | planned: catalog repo | |
+
+## F07 Redis cache (optional)
+
+| ID | Check | Expected | Evidence | Demo |
+|---|---|---|---|---|
+| F07-1 | `GET /api/manga/:id` twice | `X-Cache: MISS`, then `HIT` | planned: router with Redis | yes |
+| F07-2 | Release a chapter, then GET again | `MISS` with the new chapter count | planned: router with Redis | yes |
+| F07-3 | Wait past `CACHE_TTL` (30s) | `MISS` | planned: manual | |
+| F07-4 | Stop Redis, GET | 200 from gRPC, `X-Cache: MISS`; warning logged | planned: router with Redis down | yes |
+
+## TUI and cross-cutting
+
+| ID | Check | Expected | Evidence | Demo |
+|---|---|---|---|---|
+| X-1 | Navigate every screen by keyboard | Login, Browser, Details, Library, Discussion, Notifications, Connection Status reachable with visible feedback | manual | yes |
+| X-2 | Network events update widgets only on the UI goroutine | No deadlock from the UI goroutine; order preserved | `TestDispatchFromUIGoroutineDoesNotDeadlock`, `TestDispatchFromNetworkGoroutineRunsOnUILoop`, `TestDispatchPreservesCallOrder` | |
+| X-3 | TUI log output | Goes to a file under `var/`, never the terminal | manual | |
+| X-4 | Connection Status screen | Shows TCP, UDP and WebSocket state | manual | yes |
+| X-5 | All errors use the JSON envelope, including unknown routes and panics | `{"error":{code,message}}` | `TestUnknownRouteUsesErrorEnvelope`, `TestPanicUsesErrorEnvelope` | |
+| X-6 | Addresses come from configuration | Defaults match CONTRACTS.md; overrides apply; bad durations rejected | `TestLoadUsesContractDefaultsWhenUnset`, `TestLoadReadsEveryVariable`, `TestLoadRejectsBadDurations` | |
+| X-7 | `go test -race ./...` | Clean | CI `build-vet-test` | |
+| X-8 | Fresh clone, follow README only | All three programs start; demo runs | planned: manual (18 Dec) | yes |
