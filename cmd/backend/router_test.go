@@ -373,6 +373,22 @@ func TestLoginRejectsWrongPasswordAndUnknownUserAlike(t *testing.T) {
 	}
 }
 
+func TestLoginRejectsPasswordOverBcryptLimit(t *testing.T) {
+	h := newHarness(t, nil)
+	pw72 := strings.Repeat("p", 72)
+	if rec := h.do("POST", "/api/auth/register", "", `{"username":"alice","password":"`+pw72+`"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("register with 72-byte password: %d %s", rec.Code, rec.Body.String())
+	}
+	if rec, _ := h.login(t, "alice", pw72); rec.Code != http.StatusOK {
+		t.Fatalf("login with 72-byte password: %d, want 200", rec.Code)
+	}
+	// bcrypt ignores bytes past 72, so this would match if passed through.
+	rec, _ := h.login(t, "alice", pw72+"x")
+	if rec.Code != http.StatusUnauthorized || errorCode(t, rec) != "invalid_credentials" {
+		t.Fatalf("73-byte password: got %d %s, want 401 invalid_credentials", rec.Code, rec.Body.String())
+	}
+}
+
 func TestRegisterRejectsDuplicateUsername(t *testing.T) {
 	h := newHarness(t, nil)
 	if rec := h.do("POST", "/api/auth/register", "", `{"username":"alice","password":"secret123"}`); rec.Code != http.StatusCreated {
