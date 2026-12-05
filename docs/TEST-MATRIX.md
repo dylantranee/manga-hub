@@ -24,7 +24,7 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 | F01-4 | Register with empty username or too-short password | 400 | `TestRegisterRejectsInvalidInput`, `TestLoginRejectsInvalidBody`, `TestAuthRejectsBodyOverOneMiB` (cmd/backend) | |
 | F01-5 | Inspect `users` row after registering | `password_hash` is a bcrypt hash, never the plain password | `TestRegisteredPasswordIsStoredAsBcryptHash` (identity/infra) | |
 | F01-6 | Protected call with no token, malformed token, expired token, wrong-key token, `alg:none` | 401 envelope | `TestReleaseRejectsMissingOrBadToken`, `TestVerifyRejectsBadTokens` | |
-| F01-7 | User B lists or updates library with own token after user A added entries; also try sending A's user ID in the body | B sees only B's entries; client-supplied user ID ignored | planned: router | |
+| F01-7 | User B lists or updates library with own token after user A added entries; also try sending A's user ID in the body | B sees only B's entries; client-supplied user ID ignored | `TestLibraryIsPerUserAndIgnoresBodyUserID` (cmd/backend) | |
 | F01-8 | Restart the backend, log in again | Account and library still present | `TestUsersPersistAcrossReopen` (identity/infra); planned: manual restart | yes |
 | F01-9 | Seeded admin from `ADMIN_USERNAME`/`ADMIN_PASSWORD` can log in and release; existing accounts never overwritten or promoted | Admin login 200 with `is_admin`, release 200; reseeding keeps the first password; a regular account with that name stays non-admin | `TestSeededAdminCanLogInAndRelease`, `TestAdminSeedNeverOverwritesExistingUser` (cmd/backend) | |
 
@@ -43,19 +43,19 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 
 | ID | Check | Expected | Evidence | Demo |
 |---|---|---|---|---|
-| F03-1 | Add a manga to the library | 201; appears in My Library | planned: router | yes |
-| F03-2 | Add the same manga again | 409 (unique `(user_id, manga_id)` constraint) | planned: router + repo | |
-| F03-3 | Add an unknown manga | 404 | planned: router | |
-| F03-4 | Set status to `plan-to-read`, `reading`, `completed`; then `dropped` | First three saved; `dropped` is 400 | planned: router | |
-| F03-5 | Set `current_chapter` to 0 and to `total_chapters` | Saved; `version` increases by 1 each time | planned: router | |
-| F03-6 | Set `current_chapter` to -1 and to `total_chapters + 1` | 400 `invalid_chapter`, nothing saved, no TCP event | planned: router | yes |
-| F03-7 | Two TUIs logged in as the same user; A updates chapter | B shows the new chapter without refresh or polling | `TestTCPPublishReachesEverySessionOfTheUser`, `TestTCPBackToBackEventsArriveAsSeparateLines`; planned: manual (two TUIs) | yes |
+| F03-1 | Add a manga to the library | 201; appears in My Library | `TestLibraryAddReturns201AndAppearsInList` (cmd/backend); planned: TUI | yes |
+| F03-2 | Add the same manga again | 409 (unique `(user_id, manga_id)` constraint) | `TestLibraryAddRejectsDuplicate` (cmd/backend, real SQLite primary key) | |
+| F03-3 | Add an unknown manga | 404 | `TestLibraryAddRejectsUnknownMangaAndBadInput` (cmd/backend) | |
+| F03-4 | Set status to `plan-to-read`, `reading`, `completed`; then `dropped` | First three saved; `dropped` is 400 | `TestLibraryProgressSavesEachStatusAndRejectsDropped`, `TestLibraryAddRejectsUnknownMangaAndBadInput` (cmd/backend) | |
+| F03-5 | Set `current_chapter` to 0 and to `total_chapters` | Saved; `version` increases by 1 each time | `TestLibraryProgressSavesChapterBoundsAndBumpsVersion` (cmd/backend) | |
+| F03-6 | Set `current_chapter` to -1 and to `total_chapters + 1` | 400 `invalid_chapter`, nothing saved, no TCP event | `TestLibraryProgressRejectsChapterOutOfRange` (cmd/backend) | yes |
+| F03-7 | Two TUIs logged in as the same user; A updates chapter | B shows the new chapter without refresh or polling | `TestTCPPublishReachesEverySessionOfTheUser`, `TestTCPBackToBackEventsArriveAsSeparateLines`, `TestLibraryProgressReachesOtherSessionOverTCPButNotOrigin` (cmd/backend, PUT to real TCP server); planned: manual (two TUIs) | yes |
 | F03-8 | User C connected while A updates | C receives nothing | `TestTCPPublishNeverReachesOtherUsers` | yes |
-| F03-9 | Session that made the update (`X-Session-ID`) | Not echoed back to itself | publisher seam: `TestTCPPublishSkipsOriginSession`; planned: PUT X-Session-ID path (library PR) | |
+| F03-9 | Session that made the update (`X-Session-ID`) | Not echoed back to itself | publisher seam: `TestTCPPublishSkipsOriginSession`; PUT path: `TestLibraryProgressPublishesCommittedChangeWithSessionID`, `TestLibraryProgressReachesOtherSessionOverTCPButNotOrigin` (cmd/backend) | |
 | F03-10 | TCP client sends nothing for 5s, or a bad token | Server closes; bad token gets `auth_error` | `TestTCPAuthBadTokenGetsAuthErrorThenClosed`, `TestTCPAuthTokenSignedWithOtherSecretGetsAuthError`, `TestTCPSilentClientClosedAfterAuthTimeout` | |
 | F03-11 | One session disconnects, A updates again | Remaining sessions still receive; server keeps running | `TestTCPDisconnectedSessionDoesNotStopDelivery`, `TestTCPSlowSessionDoesNotBlockPublishOrOthers`, `TestTCPSessionThatStopsReadingIsClosedAfterWriteTimeout` | |
 | F03-12 | Client receives an event with a `version` not newer than shown | Ignored | planned: TUI unit | |
-| F03-13 | DB write fails | No TCP event is pushed | planned: app use case | |
+| F03-13 | DB write fails | No TCP event is pushed | `TestUpdateProgressPublishesNothingWhenWriteFails` (library/app) | |
 
 ## F04 New-chapter notifications (UDP)
 
