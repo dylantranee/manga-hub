@@ -65,10 +65,8 @@ func run(log *slog.Logger) error {
 	if err != nil {
 		return err
 	}
-	if cfg.AdminPassword == "" {
-		log.Warn("ADMIN_PASSWORD is empty; admin account not seeded")
-	} else if err := accounts.EnsureAdmin(ctx, cfg.AdminUsername, cfg.AdminPassword); err != nil {
-		return fmt.Errorf("seed admin %q: %w", cfg.AdminUsername, err)
+	if err := seedAdmin(ctx, accounts, cfg, log); err != nil {
+		return err
 	}
 
 	udp := notificationtransport.NewUDPServer(cfg.UDPAddr, tokens, log.With("component", "udp"))

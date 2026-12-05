@@ -476,22 +476,33 @@ func TestAdminSeedNeverOverwritesExistingUser(t *testing.T) {
 	if err := h.accounts.EnsureAdmin(ctx, "admin", "adminpass1"); err != nil {
 		t.Fatal(err)
 	}
+	// Seeding again, also with a different case, keeps the first account.
 	if err := h.accounts.EnsureAdmin(ctx, "admin", "otherpass2"); err != nil {
 		t.Fatalf("second seed: %v", err)
+	}
+	if err := h.accounts.EnsureAdmin(ctx, "ADMIN", "otherpass3"); err != nil {
+		t.Fatalf("seed with other case: %v", err)
 	}
 	if rec, _ := h.login(t, "admin", "adminpass1"); rec.Code != http.StatusOK {
 		t.Fatalf("original password: %d, want 200", rec.Code)
 	}
-	if rec, _ := h.login(t, "admin", "otherpass2"); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("second seed password: %d, want 401", rec.Code)
+	for _, pw := range []string{"otherpass2", "otherpass3"} {
+		if rec, _ := h.login(t, "admin", pw); rec.Code != http.StatusUnauthorized {
+			t.Fatalf("later seed password %s: %d, want 401", pw, rec.Code)
+		}
 	}
 
-	// A regular account with the admin username is left as is, not promoted.
+	// Invalid seed settings are reported even when the admin exists, so main stops.
+	if err := h.accounts.EnsureAdmin(ctx, "admin", "short"); !errors.Is(err, identitydomain.ErrInvalidInput) {
+		t.Fatalf("seed with 5-char password: err = %v, want ErrInvalidInput", err)
+	}
+
+	// A regular account with the admin username is reported and left as is, not promoted.
 	if rec := h.do("POST", "/api/auth/register", "", `{"username":"root","password":"userpass1"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("register: %d", rec.Code)
 	}
-	if err := h.accounts.EnsureAdmin(ctx, "root", "adminpass1"); err != nil {
-		t.Fatal(err)
+	if err := h.accounts.EnsureAdmin(ctx, "Root", "adminpass1"); !errors.Is(err, identityapp.ErrAdminNameHeldByUser) {
+		t.Fatalf("seed over regular account: err = %v, want ErrAdminNameHeldByUser", err)
 	}
 	rec, body := h.login(t, "root", "userpass1")
 	if rec.Code != http.StatusOK || body.User.IsAdmin {

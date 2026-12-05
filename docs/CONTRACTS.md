@@ -22,7 +22,7 @@ All addresses come from environment variables (see `.env.example`). Never hardco
 | `BACKEND_DB_PATH` | `./var/backend.db` | backend (`users`, `user_library`) |
 | `CATALOG_DB_PATH` | `./var/catalog.db` | catalog (`manga`) |
 | `SEED_PATH` | `./data/seed.json` | catalog, imported only when `manga` is empty |
-| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | `admin`, none | backend; seeds the admin account at startup if it does not exist (skipped with a warning when the password is empty) |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | `admin`, none | backend; seeds the admin account at startup if no account has that username (case-insensitive) and never changes an existing one. Skipped with a warning when the password is empty or the username belongs to a non-admin account. A username or password that breaks the register rules stops the backend at startup |
 
 The TUI reads the backend host and the same port variables.
 

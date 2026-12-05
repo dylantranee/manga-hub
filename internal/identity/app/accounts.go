@@ -64,12 +64,26 @@ func (a *Accounts) Register(ctx context.Context, username, password string) (dom
 	return a.create(ctx, username, password, false)
 }
 
+// ErrAdminNameHeldByUser is returned by EnsureAdmin when a non-admin account
+// already has the admin username; no admin is seeded and that account is not
+// promoted.
+var ErrAdminNameHeldByUser = errors.New("admin username held by a non-admin account")
+
 // EnsureAdmin creates an admin account with username and password unless an
-// account with that username already exists; an existing account is never
-// changed. The same input rules as Register apply (domain.ErrInvalidInput).
+// account with that username (case-insensitive) already exists; an existing
+// account is never changed. An existing admin is success; an existing
+// non-admin is ErrAdminNameHeldByUser. The same input rules as Register
+// apply (domain.ErrInvalidInput).
 func (a *Accounts) EnsureAdmin(ctx context.Context, username, password string) error {
-	_, err := a.users.FindByUsername(ctx, strings.TrimSpace(username))
+	username, err := validate(username, password)
+	if err != nil {
+		return err
+	}
+	u, err := a.users.FindByUsername(ctx, username)
 	if err == nil {
+		if !u.IsAdmin {
+			return ErrAdminNameHeldByUser
+		}
 		return nil
 	}
 	if !errors.Is(err, domain.ErrUserNotFound) {
@@ -82,11 +96,20 @@ func (a *Accounts) EnsureAdmin(ctx context.Context, username, password string) e
 	return err
 }
 
-func (a *Accounts) create(ctx context.Context, username, password string, admin bool) (domain.User, error) {
+// validate applies the account rules and returns the trimmed username.
+func validate(username, password string) (string, error) {
 	username = strings.TrimSpace(username)
 	// bcrypt hashes at most 72 bytes, so longer passwords are rejected.
 	if n := utf8.RuneCountInString(username); n < 1 || n > 32 || utf8.RuneCountInString(password) < 8 || len(password) > 72 {
-		return domain.User{}, domain.ErrInvalidInput
+		return "", domain.ErrInvalidInput
+	}
+	return username, nil
+}
+
+func (a *Accounts) create(ctx context.Context, username, password string, admin bool) (domain.User, error) {
+	username, err := validate(username, password)
+	if err != nil {
+		return domain.User{}, err
 	}
 	hash, err := a.hasher.Hash(password)
 	if err != nil {
