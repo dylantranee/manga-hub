@@ -270,3 +270,25 @@ type Dispatcher interface {
 ```
 
 Network goroutines must never touch tview widgets directly: they call `Dispatch(func() { ... })`. Do not call `app.QueueUpdateDraw` yourself: it blocks until the UI loop runs `f`, so calling it from the UI goroutine (key handlers, `OnShow`) deadlocks.
+
+Shell and shared state (`internal/tui`). `cmd/tui` builds one `Shell` and one `Session` and registers every screen before the UI starts. Partner screens register under these names so the global keys reach them; until a name is registered its key shows "not available yet". Shortcuts work only after login.
+
+| Key | Screen name constant | Value | Owner |
+|---|---|---|---|
+| (start) | `ScreenLogin` | `login` | Van Tran |
+| F2 | `ScreenBrowser` | `browser` | Van Tran |
+| (Enter in Browser) | `ScreenDetails` | `details` | Van Tran |
+| F3 | `ScreenLibrary` | `library` | Van Tran |
+| F4 | `ScreenDiscussion` | `discussion` | Khoi Nguyen |
+| F5 | `ScreenNotifications` | `notifications` | Khoi Nguyen |
+| F6 | `ScreenStatus` | `status` | Khoi Nguyen |
+
+```go
+func (s *Shell) Register(sc Screen) error // unique names
+func (s *Shell) Show(name string) error   // UI goroutine only; ErrUnknownScreen for an unregistered name
+
+func (s *Session) Token() string                     // JWT for UDP subscribe and the WebSocket handshake
+func (s *Session) User() User                        // ID, Username, IsAdmin
+func (s *Session) SyncState() syncclient.State       // TCP: Status (disconnected|connecting|connected|auth failed), SessionID, Err
+func (s *Session) WatchSync(f func(syncclient.State)) // f runs on a network goroutine: Dispatch widget updates
+```
