@@ -646,6 +646,34 @@ func TestSearchWithNoMatchesReturnsEmptyArray(t *testing.T) {
 	}
 }
 
+func TestSearchLimit(t *testing.T) {
+	cases := map[string]int{
+		"/api/manga?q=one":          20,
+		"/api/manga?q=one&limit=1":  1,
+		"/api/manga?q=one&limit=50": 50,
+	}
+	for path, want := range cases {
+		h := newHarness(t, nil)
+		rec := h.do("GET", path, h.token(t, false), "")
+		if rec.Code != http.StatusOK || h.catalog.gotLimit != want {
+			t.Fatalf("%s: got %d, catalog limit %d, want 200 with limit %d", path, rec.Code, h.catalog.gotLimit, want)
+		}
+	}
+}
+
+func TestSearchRejectsBadLimit(t *testing.T) {
+	for _, limit := range []string{"0", "-1", "51", "abc", "1.5", ""} {
+		h := newHarness(t, nil)
+		rec := h.do("GET", "/api/manga?q=one&limit="+limit, h.token(t, false), "")
+		if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "invalid_input" {
+			t.Fatalf("limit %q: got %d %s, want 400 invalid_input", limit, rec.Code, rec.Body.String())
+		}
+		if h.catalog.gotLimit != 0 {
+			t.Fatalf("limit %q: catalog called", limit)
+		}
+	}
+}
+
 func TestDetailsReturnsRecord(t *testing.T) {
 	h := newHarness(t, nil)
 	rec := h.do("GET", "/api/manga/one-piece", h.token(t, false), "")

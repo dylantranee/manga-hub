@@ -2,10 +2,12 @@ package transport
 
 import (
 	"net/http"
+	"strconv"
 
 	"github.com/gin-gonic/gin"
 
 	"github.com/dylantranee/manga-hub/internal/catalog/app"
+	"github.com/dylantranee/manga-hub/internal/platform/httpx"
 )
 
 // Search limits for GET /api/manga.
@@ -18,7 +20,16 @@ const (
 // GET /api/manga/:id behind requireUser.
 func RegisterDiscoveryRoutes(r gin.IRoutes, requireUser gin.HandlerFunc, uc *app.Discovery) {
 	r.GET("/api/manga", requireUser, func(c *gin.Context) {
-		found, err := uc.Search(c.Request.Context(), c.Query("q"), DefaultSearchLimit)
+		limit := DefaultSearchLimit
+		if raw, ok := c.GetQuery("limit"); ok {
+			n, err := strconv.Atoi(raw)
+			if err != nil || n < 1 || n > MaxSearchLimit {
+				httpx.Error(c, http.StatusBadRequest, "invalid_input", "limit must be an integer between 1 and "+strconv.Itoa(MaxSearchLimit))
+				return
+			}
+			limit = n
+		}
+		found, err := uc.Search(c.Request.Context(), c.Query("q"), limit)
 		if err != nil {
 			WriteCatalogError(c, err)
 			return
