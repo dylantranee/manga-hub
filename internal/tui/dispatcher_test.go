@@ -84,3 +84,29 @@ func TestDispatchPreservesCallOrder(t *testing.T) {
 		}
 	}
 }
+
+func TestDispatchedPanicGoesToGuard(t *testing.T) {
+	app := runApp(t)
+	panics := make(chan any, 1)
+	guard := &tui.Guard{OnPanic: func(v any, stack []byte) {
+		if len(stack) == 0 {
+			t.Error("empty stack")
+		}
+		panics <- v
+	}}
+	d := tui.NewGuardedDispatcher(app, guard)
+
+	d.Dispatch(func() { panic("boom") })
+
+	select {
+	case v := <-panics:
+		if v != "boom" {
+			t.Fatalf("recovered %v, want boom", v)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("panic did not reach the guard")
+	}
+	ran := make(chan struct{})
+	d.Dispatch(func() { close(ran) })
+	waitFor(t, ran, "func dispatched after the panic")
+}

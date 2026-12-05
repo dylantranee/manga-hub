@@ -18,8 +18,8 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 
 | ID | Check | Expected | Evidence | Demo |
 |---|---|---|---|---|
-| F01-1 | Register a new account from the TUI, then log in | 201, then 200 with JWT; TUI opens Manga Browser | `TestRegisterCreatesAccount`, `TestRegisterThenLoginReturnsUsableToken` (cmd/backend); planned: TUI | yes |
-| F01-2 | Log in with a wrong password | 401 envelope; TUI shows the error, stays on Login | `TestLoginRejectsWrongPasswordAndUnknownUserAlike`, `TestLoginRejectsPasswordOverBcryptLimit` (cmd/backend); planned: TUI | yes |
+| F01-1 | Register a new account from the TUI, then log in | 201, then 200 with JWT; TUI opens Manga Browser | `TestRegisterCreatesAccount`, `TestRegisterThenLoginReturnsUsableToken` (cmd/backend); TUI client: `TestRegisterSendsCredentialsAndDecodesUser`, `TestLoginDecodesTokenAndUser` (tui/api); screen flow: manual | yes |
+| F01-2 | Log in with a wrong password | 401 envelope; TUI shows the error, stays on Login | `TestLoginRejectsWrongPasswordAndUnknownUserAlike`, `TestLoginRejectsPasswordOverBcryptLimit` (cmd/backend); TUI client: `TestErrorEnvelopeBecomesTypedError` (tui/api); message shown and stays on Login: manual | yes |
 | F01-3 | Register an existing username | 409 | `TestRegisterRejectsDuplicateUsername`, `TestUsernamesAreCaseInsensitive` (cmd/backend), `TestCreateRejectsDuplicateUsername`, `TestConcurrentCreateOfSameUsernameSucceedsOnce` (identity/infra) | |
 | F01-4 | Register with empty username or too-short password | 400 | `TestRegisterRejectsInvalidInput`, `TestLoginRejectsInvalidBody`, `TestAuthRejectsBodyOverOneMiB` (cmd/backend) | |
 | F01-5 | Inspect `users` row after registering | `password_hash` is a bcrypt hash, never the plain password | `TestRegisteredPasswordIsStoredAsBcryptHash` (identity/infra) | |
@@ -32,29 +32,29 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 
 | ID | Check | Expected | Evidence | Demo |
 |---|---|---|---|---|
-| F02-1 | Search by title from the TUI | Matching list; selectable with keyboard | `TestSearchReturnsMatches`; planned: TUI | yes |
-| F02-2 | Select one record | Details show title, author, genres, status, total chapters, description | planned: TUI | yes |
-| F02-3 | Search with no matches | 200 with empty list; TUI shows "no results" | `TestServerSearchWithNoMatchReturnsEmptyList`, `TestSearchWithNoMatchesReturnsEmptyArray`; planned: TUI | yes |
+| F02-1 | Search by title from the TUI | Matching list; selectable with keyboard | `TestSearchReturnsMatches`; TUI client: `TestSearchSendsBearerTokenAndDecodesManga` (tui/api); keyboard selection: manual | yes |
+| F02-2 | Select one record | Details show title, author, genres, status, total chapters, description | TUI client: `TestDetailsReturnsMangaAndXCache`, `TestDetailsUnknownMangaIsNotFound` (tui/api); screen: manual | yes |
+| F02-3 | Search with no matches | 200 with empty list; TUI shows "no results" | `TestServerSearchWithNoMatchReturnsEmptyList`, `TestSearchWithNoMatchesReturnsEmptyArray`; TUI client: `TestSearchWithNoMatchesReturnsEmptyList` (tui/api); "no results" text: manual | yes |
 | F02-4 | `GET /api/manga/unknown-id` | 404 | `TestDetailsUnknownIDIsNotFound` | |
 | F02-5 | Backend reads catalog data only through gRPC | Backend has no catalog DB path or `manga` table | manual (code review) | |
-| F02-6 | Stop `cmd/catalog`, search again | 503 within `GRPC_TIMEOUT` (2s); TUI shows a controlled error, no hang | `TestClientEnforcesTimeoutOnSlowServer`, `TestClientReportsUnreachableServerAsUnavailable`, `TestDiscoveryReportsUnavailableCatalog`; planned: manual | yes |
+| F02-6 | Stop `cmd/catalog`, search again | 503 within `GRPC_TIMEOUT` (2s); TUI shows a controlled error, no hang | `TestClientEnforcesTimeoutOnSlowServer`, `TestClientReportsUnreachableServerAsUnavailable`, `TestDiscoveryReportsUnavailableCatalog`; TUI request timeout: `TestHangingBackendTimesOutAsUnavailable`, `TestBackendHangingMidBodyTimesOutAsUnavailable`, `TestUnreachableBackendIsUnavailable` (tui/api); planned: manual | yes |
 
 ## F03 Library and progress (HTTP + TCP)
 
 | ID | Check | Expected | Evidence | Demo |
 |---|---|---|---|---|
-| F03-1 | Add a manga to the library | 201; appears in My Library | `TestLibraryAddReturns201AndAppearsInList` (cmd/backend); planned: TUI | yes |
+| F03-1 | Add a manga to the library | 201; appears in My Library | `TestLibraryAddReturns201AndAppearsInList` (cmd/backend); TUI client: `TestAddToLibrarySendsMangaAndStatus`, `TestLibraryListsEntries` (tui/api); screen: manual | yes |
 | F03-2 | Add the same manga again | 409 (unique `(user_id, manga_id)` constraint) | `TestLibraryAddRejectsDuplicate` (cmd/backend, real SQLite primary key) | |
 | F03-3 | Add an unknown manga | 404 | `TestLibraryAddRejectsUnknownMangaAndBadInput` (cmd/backend) | |
 | F03-4 | Set status to `plan-to-read`, `reading`, `completed`; then `dropped` | First three saved; `dropped` is 400 | `TestLibraryProgressSavesEachStatusAndRejectsDropped`, `TestLibraryAddRejectsUnknownMangaAndBadInput` (cmd/backend) | |
 | F03-5 | Set `current_chapter` to 0 and to `total_chapters` | Saved; `version` increases by 1 each time | `TestLibraryProgressSavesChapterBoundsAndBumpsVersion` (cmd/backend) | |
-| F03-6 | Set `current_chapter` to -1 and to `total_chapters + 1` | 400 `invalid_chapter`, nothing saved, no TCP event | `TestLibraryProgressRejectsChapterOutOfRange` (cmd/backend) | yes |
-| F03-7 | Two TUIs logged in as the same user; A updates chapter | B shows the new chapter without refresh or polling | `TestTCPPublishReachesEverySessionOfTheUser`, `TestTCPBackToBackEventsArriveAsSeparateLines`, `TestLibraryProgressReachesOtherSessionOverTCPButNotOrigin` (cmd/backend, PUT to real TCP server); planned: manual (two TUIs) | yes |
+| F03-6 | Set `current_chapter` to -1 and to `total_chapters + 1` | 400 `invalid_chapter`, nothing saved, no TCP event | `TestLibraryProgressRejectsChapterOutOfRange` (cmd/backend); TUI client keeps code/message (`TestUpdateProgressInvalidChapterCarriesCode`, tui/api); display: manual | yes |
+| F03-7 | Two TUIs logged in as the same user; A updates chapter | B shows the new chapter without refresh or polling | `TestTCPPublishReachesEverySessionOfTheUser`, `TestTCPBackToBackEventsArriveAsSeparateLines`, `TestLibraryProgressReachesOtherSessionOverTCPButNotOrigin` (cmd/backend, PUT to real TCP server); TUI client: `TestAuthRecordsSessionIDFromAuthOK`, `TestProgressUpdatedIsDeliveredToCallback`, `TestReconnectsAfterServerDropsConnection` (tui/syncclient); planned: manual (two TUIs) | yes |
 | F03-8 | User C connected while A updates | C receives nothing | `TestTCPPublishNeverReachesOtherUsers` | yes |
-| F03-9 | Session that made the update (`X-Session-ID`) | Not echoed back to itself | publisher seam: `TestTCPPublishSkipsOriginSession`; PUT path: `TestLibraryProgressPublishesCommittedChangeWithSessionID`, `TestLibraryProgressReachesOtherSessionOverTCPButNotOrigin` (cmd/backend) | |
+| F03-9 | Session that made the update (`X-Session-ID`) | Not echoed back to itself | publisher seam: `TestTCPPublishSkipsOriginSession`; PUT path: `TestLibraryProgressPublishesCommittedChangeWithSessionID`, `TestLibraryProgressReachesOtherSessionOverTCPButNotOrigin` (cmd/backend); TUI sends the header: `TestUpdateProgressSendsSessionIDAndDecodesEntry`, `TestUpdateProgressWithoutSessionOmitsHeader` (tui/api) | |
 | F03-10 | TCP client sends nothing for 5s, or a bad token | Server closes; bad token gets `auth_error` | `TestTCPAuthBadTokenGetsAuthErrorThenClosed`, `TestTCPAuthTokenSignedWithOtherSecretGetsAuthError`, `TestTCPSilentClientClosedAfterAuthTimeout` | |
 | F03-11 | One session disconnects, A updates again | Remaining sessions still receive; server keeps running | `TestTCPDisconnectedSessionDoesNotStopDelivery`, `TestTCPSlowSessionDoesNotBlockPublishOrOthers`, `TestTCPSessionThatStopsReadingIsClosedAfterWriteTimeout` | |
-| F03-12 | Client receives an event with a `version` not newer than shown | Ignored | planned: TUI unit | |
+| F03-12 | Client receives an event with a `version` not newer than shown | Ignored | `TestEventWithEqualOrOlderVersionIsIgnored`, `TestNewerEventIsApplied`, `TestEventForMangaNotShownIsUnknown`, `TestUpsertAddsNewEntryAndReplacesOnlyWithNewerVersion`, `TestReloadWithOlderVersionKeepsNewerEvent`, `TestReloadWithNewerVersionReplacesAndDropsRemoved` (tui/libraryview) | |
 | F03-13 | DB write fails | No TCP event is pushed | `TestUpdateProgressPublishesNothingWhenWriteFails` (library/app) | |
 
 ## F04 New-chapter notifications (UDP)
@@ -107,11 +107,11 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 
 | ID | Check | Expected | Evidence | Demo |
 |---|---|---|---|---|
-| X-1 | Navigate every screen by keyboard | Login, Browser, Details, Library, Discussion, Notifications, Connection Status reachable with visible feedback | manual | yes |
-| X-2 | Network events update widgets only on the UI goroutine | No deadlock from the UI goroutine; order preserved | `TestDispatchFromUIGoroutineDoesNotDeadlock`, `TestDispatchFromNetworkGoroutineRunsOnUILoop`, `TestDispatchPreservesCallOrder` | |
-| X-3 | TUI log output | Goes to a file under `var/`, never the terminal | manual | |
-| X-4 | Connection Status screen | Shows TCP, UDP and WebSocket state | manual | yes |
+| X-1 | Navigate every screen by keyboard | Login, Browser, Details, Library, Discussion, Notifications, Connection Status reachable with visible feedback | shell model: `TestShowSwitchesScreenAndRunsOnShowEachTime`, `TestShowUnknownScreenKeepsCurrent`, `TestRegisterRejectsDuplicateName`, `TestShortcutKeysNavigateOnlyWhenAllowed`, `TestActionShortcutRunsItsActionOnlyWhenAllowed` (tui); screens: manual | yes |
+| X-2 | Network events update widgets only on the UI goroutine | No deadlock from the UI goroutine; order preserved | `TestDispatchFromUIGoroutineDoesNotDeadlock`, `TestDispatchFromNetworkGoroutineRunsOnUILoop`, `TestDispatchPreservesCallOrder`, `TestDispatchedPanicGoesToGuard` | |
+| X-3 | TUI log output | Goes to a file under `var/`, never the terminal | manual (`cmd/tui` logs to `var/tui.log`) | |
+| X-4 | Connection Status screen | Shows TCP, UDP and WebSocket state | TCP state source: `TestAuthRecordsSessionIDFromAuthOK`, `TestRejectedTokenStopsWithAuthFailed` (tui/syncclient), `TestWatchSyncReportsCurrentStateOnSubscribe`, `TestSyncStateFromReplacedLoginIsIgnored` (tui); screen: manual | yes |
 | X-5 | All errors use the JSON envelope, including unknown routes and panics | `{"error":{code,message}}` | `TestUnknownRouteUsesErrorEnvelope`, `TestPanicUsesErrorEnvelope` | |
-| X-6 | Addresses come from configuration | Defaults match CONTRACTS.md; overrides apply; bad durations rejected | `TestLoadUsesContractDefaultsWhenUnset`, `TestLoadReadsEveryVariable`, `TestLoadRejectsBadDurations` | |
+| X-6 | Addresses come from configuration | Defaults match CONTRACTS.md; overrides apply; bad durations rejected | `TestLoadUsesContractDefaultsWhenUnset`, `TestLoadReadsEveryVariable`, `TestLoadRejectsBadDurations`, `TestBackendURLsJoinHostWithListenPorts`, `TestBackendURLsDefaultToLocalhost` | |
 | X-7 | `go test -race ./...` | Clean | CI `build-vet-test` | |
 | X-8 | Fresh clone, follow README only | All three programs start; demo runs | planned: manual (18 Dec) | yes |

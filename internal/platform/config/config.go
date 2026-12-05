@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"net"
 	"time"
 )
 
@@ -23,6 +24,8 @@ type Config struct {
 	SeedPath          string
 	AdminUsername     string
 	AdminPassword     string
+	// BackendHost is the host the TUI dials; ports come from HTTPAddr and TCPAddr.
+	BackendHost string
 }
 
 // Load reads the configuration through getenv (os.Getenv in production),
@@ -69,9 +72,42 @@ func Load(getenv func(string) string) (Config, error) {
 		SeedPath:          str("SEED_PATH", "./data/seed.json"),
 		AdminUsername:     str("ADMIN_USERNAME", "admin"),
 		AdminPassword:     getenv("ADMIN_PASSWORD"),
+		BackendHost:       str("BACKEND_HOST", "localhost"),
 	}
 	if firstErr != nil {
 		return Config{}, firstErr
 	}
 	return cfg, nil
+}
+
+// BackendHTTPURL is the base URL the TUI uses for HTTP: BackendHost joined
+// with the port of HTTPAddr, for example http://localhost:8080.
+func (c Config) BackendHTTPURL() string {
+	return "http://" + net.JoinHostPort(c.BackendHost, port(c.HTTPAddr))
+}
+
+// BackendTCPAddr is the address the TUI dials for progress sync: BackendHost
+// joined with the port of TCPAddr, for example localhost:9090.
+func (c Config) BackendTCPAddr() string {
+	return net.JoinHostPort(c.BackendHost, port(c.TCPAddr))
+}
+
+// BackendUDPAddr is the address the TUI sends notification datagrams to:
+// BackendHost joined with the port of UDPAddr, for example localhost:9091.
+func (c Config) BackendUDPAddr() string {
+	return net.JoinHostPort(c.BackendHost, port(c.UDPAddr))
+}
+
+// BackendWSURL is the discussion WebSocket URL: BackendHost joined with the
+// port of HTTPAddr, path /ws, for example ws://localhost:8080/ws.
+func (c Config) BackendWSURL() string {
+	return "ws://" + net.JoinHostPort(c.BackendHost, port(c.HTTPAddr)) + "/ws"
+}
+
+// port returns the port of a listen address such as ":8080" or "0.0.0.0:8080".
+func port(addr string) string {
+	if _, p, err := net.SplitHostPort(addr); err == nil {
+		return p
+	}
+	return addr
 }

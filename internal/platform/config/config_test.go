@@ -30,6 +30,7 @@ func TestLoadUsesContractDefaultsWhenUnset(t *testing.T) {
 		CatalogDBPath:     "./var/catalog.db",
 		SeedPath:          "./data/seed.json",
 		AdminUsername:     "admin",
+		BackendHost:       "localhost",
 	}
 	if cfg != want {
 		t.Fatalf("got %+v\nwant %+v", cfg, want)
@@ -54,6 +55,7 @@ func TestLoadReadsEveryVariable(t *testing.T) {
 		"SEED_PATH":           "/seed.json",
 		"ADMIN_USERNAME":      "root",
 		"ADMIN_PASSWORD":      "pw",
+		"BACKEND_HOST":        "10.0.0.5",
 	}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -65,6 +67,7 @@ func TestLoadReadsEveryVariable(t *testing.T) {
 		JWTSecret: "s3cret", JWTTTL: 8 * time.Hour,
 		BackendDBPath: "/b.db", CatalogDBPath: "/c.db", SeedPath: "/seed.json",
 		AdminUsername: "root", AdminPassword: "pw",
+		BackendHost: "10.0.0.5",
 	}
 	if cfg != want {
 		t.Fatalf("got %+v\nwant %+v", cfg, want)
@@ -78,5 +81,48 @@ func TestLoadRejectsBadDurations(t *testing.T) {
 				t.Errorf("%s=%q: want error, got nil", key, v)
 			}
 		}
+	}
+}
+
+func TestBackendURLsJoinHostWithListenPorts(t *testing.T) {
+	cfg, err := config.Load(env(map[string]string{
+		"BACKEND_HOST": "10.0.0.5",
+		"HTTP_ADDR":    ":8081",
+		"TCP_ADDR":     "0.0.0.0:9095",
+		"UDP_ADDR":     ":9096",
+	}))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := cfg.BackendHTTPURL(); got != "http://10.0.0.5:8081" {
+		t.Errorf("BackendHTTPURL = %q, want http://10.0.0.5:8081", got)
+	}
+	if got := cfg.BackendTCPAddr(); got != "10.0.0.5:9095" {
+		t.Errorf("BackendTCPAddr = %q, want 10.0.0.5:9095", got)
+	}
+	if got := cfg.BackendUDPAddr(); got != "10.0.0.5:9096" {
+		t.Errorf("BackendUDPAddr = %q, want 10.0.0.5:9096", got)
+	}
+	if got := cfg.BackendWSURL(); got != "ws://10.0.0.5:8081/ws" {
+		t.Errorf("BackendWSURL = %q, want ws://10.0.0.5:8081/ws", got)
+	}
+}
+
+func TestBackendURLsDefaultToLocalhost(t *testing.T) {
+	cfg, err := config.Load(env(nil))
+	if err != nil {
+		t.Fatalf("Load: %v", err)
+	}
+	if got := cfg.BackendHTTPURL(); got != "http://localhost:8080" {
+		t.Errorf("BackendHTTPURL = %q, want http://localhost:8080", got)
+	}
+	if got := cfg.BackendTCPAddr(); got != "localhost:9090" {
+		t.Errorf("BackendTCPAddr = %q, want localhost:9090", got)
+	}
+	if got := cfg.BackendUDPAddr(); got != "localhost:9091" {
+		t.Errorf("BackendUDPAddr = %q, want localhost:9091", got)
+	}
+	if got := cfg.BackendWSURL(); got != "ws://localhost:8080/ws" {
+		t.Errorf("BackendWSURL = %q, want ws://localhost:8080/ws", got)
 	}
 }

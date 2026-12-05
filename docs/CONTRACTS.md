@@ -23,8 +23,9 @@ All addresses come from environment variables (see `.env.example`). Never hardco
 | `CATALOG_DB_PATH` | `./var/catalog.db` | catalog (`manga`) |
 | `SEED_PATH` | `./data/seed.json` | catalog, imported only when `manga` is empty |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | `admin`, none | backend; seeds the admin account at startup if no account has that username (case-insensitive) and never changes an existing one. Skipped with a warning when the password is empty or the username belongs to a non-admin account. A username or password that breaks the register rules stops the backend at startup |
+| `BACKEND_HOST` | `localhost` | tui; HTTP base URL is `http://BACKEND_HOST:<HTTP_ADDR port>`, TCP sync dials `BACKEND_HOST:<TCP_ADDR port>`, UDP `BACKEND_HOST:<UDP_ADDR port>`, WebSocket `ws://BACKEND_HOST:<HTTP_ADDR port>/ws` |
 
-The TUI reads the backend host and the same port variables.
+The TUI reads `BACKEND_HOST` and the same port variables.
 
 ## Identity
 
@@ -269,3 +270,39 @@ type Dispatcher interface {
 ```
 
 Network goroutines must never touch tview widgets directly: they call `Dispatch(func() { ... })`. Do not call `app.QueueUpdateDraw` yourself: it blocks until the UI loop runs `f`, so calling it from the UI goroutine (key handlers, `OnShow`) deadlocks.
+
+Shell and shared state (`internal/tui`). `cmd/tui` builds one `Shell`, one `Session`, one `Dispatcher` and one `Guard`, and registers every screen before the UI starts. Partner screens register under these names so the global keys reach them; until a name is registered its key shows "not available yet". Shortcuts work only after login; the footer lists them.
+
+| Key | Screen name constant | Value | Owner |
+|---|---|---|---|
+| (start, and after logout) | `ScreenLogin` | `login` | Van Tran |
+| F2 | `ScreenBrowser` | `browser` | Van Tran |
+| (Enter in Browser) | `ScreenDetails` | `details` | Van Tran |
+| F3 | `ScreenLibrary` | `library` | Van Tran |
+| F4 | `ScreenDiscussion` | `discussion` | Khoi Nguyen |
+| F5 | `ScreenNotifications` | `notifications` | Khoi Nguyen |
+| F6 | `ScreenStatus` | `status` | Khoi Nguyen |
+| F10 | Logout (action) | | Van Tran |
+
+```go
+func (s *Shell) Register(sc Screen) error // unique names
+func (s *Shell) Show(name string) error   // UI goroutine only; ErrUnknownScreen for an unregistered name
+func (s *Shell) SetStatus(msg string)     // UI goroutine only; one-line status under the screens, cleared by the next Show
+
+type LoginEvent struct { Token string; User User; Gen uint64 }
+
+func (s *Session) Token() string                      // JWT for UDP subscribe and the WebSocket handshake; "" when logged out
+func (s *Session) User() User                         // ID, Username, IsAdmin
+func (s *Session) OnLogin(f func(LoginEvent))         // start UDP / WebSocket clients here
+func (s *Session) OnLogout(f func())                  // stop them here
+func (s *Session) SyncState() syncclient.State        // TCP: Status (disconnected|connecting|connected|auth failed), SessionID, Err
+func (s *Session) WatchSync(f func(syncclient.State)) // f(current state) once now, then every change
+
+func (g *Guard) Go(f func()) // start every goroutine through it: a panic is logged and the app stops cleanly
+```
+
+- `OnLogin` and `OnLogout` hooks run in call order on a session goroutine, never on the UI goroutine and never under the session lock, so they may block briefly (dial, close). They must not touch widgets: use `Dispatch`.
+- Logout (F10), a TCP `auth_error` (expired token) and a 401 from an authenticated HTTP call end the login through the same path: each fires `OnLogout`, clear the session and show Login; the last two set the status "Session expired, log in again".
+- Each login has a generation (`LoginEvent.Gen`). Only the TCP sync client reports `SetSyncState(gen, state)`; reports from a replaced login are ignored.
+- Backend addresses for partner clients come from `config.Config`: `BackendUDPAddr()` (`BACKEND_HOST:<UDP_ADDR port>`) and `BackendWSURL()` (`ws://BACKEND_HOST:<HTTP_ADDR port>/ws`).
+- Registration: Khoi adds his screens in his own PR, only inside the block marked `// Partner screens (Khoi Nguyen): ...` in `cmd/tui/main.go`. That block lists the values a partner screen receives (`Dispatcher`, `Session`, `Shell`, `config.Config`, `*slog.Logger`, `Guard`). This is a contract-approved exception to the ownership rule; the rest of `cmd/tui` stays Van Tran's.
