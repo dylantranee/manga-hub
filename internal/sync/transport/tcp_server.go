@@ -235,10 +235,19 @@ func (s *TCPServer) writeLoop(sess *session) {
 		case <-sess.done:
 			return
 		case line := <-sess.out:
+			select {
+			case <-sess.done: // dropped while this line was queued
+				return
+			default:
+			}
 			_ = sess.conn.SetWriteDeadline(time.Now().Add(s.WriteTimeout))
 			if _, err := sess.conn.Write(line); err != nil {
-				s.log.Warn("tcp write failed, dropping session", "session_id", sess.id, "err", err)
-				s.dropSession(sess)
+				select {
+				case <-sess.done: // closed on purpose (disconnect, slow, shutdown)
+				default:
+					s.log.Warn("tcp write failed, dropping session", "session_id", sess.id, "err", err)
+					s.dropSession(sess)
+				}
 				return
 			}
 		}
