@@ -11,6 +11,7 @@ import (
 	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,16 +28,76 @@ import (
 
 func init() { gin.SetMode(gin.TestMode) }
 
+// fakeCatalog stands in for the gRPC catalog. It holds a fixed set of records
+// and counts GetManga calls so cache tests can tell a HIT from a MISS.
 type fakeCatalog struct {
-	catalogdomain.Catalog
-	err error
+	mu       sync.Mutex
+	err      error
+	records  map[string]catalogdomain.Manga
+	getCalls int
+	gotLimit int
+	gotQuery string
 }
 
-func (f *fakeCatalog) UpdateChapters(_ context.Context, id string, total int) (catalogdomain.Manga, error) {
+func newFakeCatalog(err error) *fakeCatalog {
+	return &fakeCatalog{err: err, records: map[string]catalogdomain.Manga{
+		"one-piece": {ID: "one-piece", Title: "One Piece", Author: "Eiichiro Oda", Genres: []string{"action", "adventure"},
+			Status: "ongoing", TotalChapters: 1100, Description: "Pirates."},
+		"naruto": {ID: "naruto", Title: "Naruto", Author: "Masashi Kishimoto", Genres: []string{"action"},
+			Status: "completed", TotalChapters: 700, Description: "Ninjas."},
+	}}
+}
+
+func (f *fakeCatalog) SearchManga(_ context.Context, query string, limit int) ([]catalogdomain.Manga, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gotQuery, f.gotLimit = query, limit
+	if f.err != nil {
+		return nil, f.err
+	}
+	var out []catalogdomain.Manga
+	for _, id := range []string{"naruto", "one-piece"} {
+		m := f.records[id]
+		if strings.Contains(strings.ToLower(m.Title), strings.ToLower(query)) && len(out) < limit {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeCatalog) GetManga(_ context.Context, id string) (catalogdomain.Manga, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.getCalls++
 	if f.err != nil {
 		return catalogdomain.Manga{}, f.err
 	}
-	return catalogdomain.Manga{ID: id, Title: "One Piece", TotalChapters: total}, nil
+	m, ok := f.records[id]
+	if !ok {
+		return catalogdomain.Manga{}, catalogdomain.ErrNotFound
+	}
+	return m, nil
+}
+
+func (f *fakeCatalog) UpdateChapters(_ context.Context, id string, total int) (catalogdomain.Manga, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return catalogdomain.Manga{}, f.err
+	}
+	m, ok := f.records[id]
+	if !ok {
+		m = catalogdomain.Manga{ID: id, Title: "One Piece"}
+	}
+	m.TotalChapters = total
+	f.records[id] = m
+	return m, nil
+}
+
+func (f *fakeCatalog) gets() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.getCalls
 }
 
 type fakeNotifier struct {
@@ -53,6 +114,7 @@ type harness struct {
 	tokens   *identityinfra.TokenService
 	accounts *identityapp.Accounts
 	notifier *fakeNotifier
+	catalog  *fakeCatalog
 }
 
 // newHarness builds the real router with the real identity stack on a
@@ -71,13 +133,15 @@ func newHarness(t *testing.T, catalogErr error) harness {
 		t.Fatal(err)
 	}
 	n := &fakeNotifier{}
+	cat := newFakeCatalog(catalogErr)
 	r := newRouter(routerDeps{
-		Verifier: tokens,
-		Accounts: accounts,
-		Release:  catalogapp.NewReleaseChapters(&fakeCatalog{err: catalogErr}, n, log),
-		Log:      log,
+		Verifier:  tokens,
+		Accounts:  accounts,
+		Release:   catalogapp.NewReleaseChapters(cat, n, log),
+		Discovery: catalogapp.NewDiscovery(cat),
+		Log:       log,
 	})
-	return harness{router: r, tokens: tokens, accounts: accounts, notifier: n}
+	return harness{router: r, tokens: tokens, accounts: accounts, notifier: n, catalog: cat}
 }
 
 func (h harness) token(t *testing.T, admin bool) string {
@@ -232,7 +296,7 @@ func TestReleaseSucceedsAndNotifies(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Manga.ID != "one-piece" || body.Manga.TotalChapters != 1101 || !strings.Contains(rec.Body.String(), `"genres":[]`) {
+	if body.Manga.ID != "one-piece" || body.Manga.TotalChapters != 1101 || !strings.Contains(rec.Body.String(), `"genres":["action","adventure"]`) {
 		t.Fatalf("body = %s", rec.Body.String())
 	}
 	want := catalogdomain.ChapterReleased{MangaID: "one-piece", Title: "One Piece", TotalChapters: 1101}
@@ -536,5 +600,94 @@ func TestLoginRejectsInvalidBody(t *testing.T) {
 				t.Fatalf("got %d %s, want 400 %s", rec.Code, rec.Body.String(), tc.code)
 			}
 		})
+	}
+}
+
+// mangaList decodes {"manga":[...]} into the ids it lists.
+func mangaList(t *testing.T, rec *httptest.ResponseRecorder) []string {
+	t.Helper()
+	var body struct {
+		Manga []struct {
+			ID string `json:"id"`
+		} `json:"manga"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("body %q: %v", rec.Body.String(), err)
+	}
+	ids := make([]string, 0, len(body.Manga))
+	for _, m := range body.Manga {
+		ids = append(ids, m.ID)
+	}
+	return ids
+}
+
+func TestSearchReturnsMatches(t *testing.T) {
+	h := newHarness(t, nil)
+	rec := h.do("GET", "/api/manga?q=piece", h.token(t, false), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	if ids := mangaList(t, rec); len(ids) != 1 || ids[0] != "one-piece" {
+		t.Fatalf("ids = %v, want [one-piece]", ids)
+	}
+	if !strings.Contains(rec.Body.String(), `"author":"Eiichiro Oda"`) || !strings.Contains(rec.Body.String(), `"total_chapters":1100`) {
+		t.Fatalf("body = %s", rec.Body.String())
+	}
+}
+
+func TestSearchWithNoMatchesReturnsEmptyArray(t *testing.T) {
+	h := newHarness(t, nil)
+	rec := h.do("GET", "/api/manga?q=zzz-no-such-title", h.token(t, false), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"manga":[]}` {
+		t.Fatalf("body = %s, want {\"manga\":[]}", got)
+	}
+}
+
+func TestDetailsReturnsRecord(t *testing.T) {
+	h := newHarness(t, nil)
+	rec := h.do("GET", "/api/manga/one-piece", h.token(t, false), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	want := `{"manga":{"id":"one-piece","title":"One Piece","author":"Eiichiro Oda","genres":["action","adventure"],"status":"ongoing","total_chapters":1100,"description":"Pirates."}}`
+	if got := strings.TrimSpace(rec.Body.String()); got != want {
+		t.Fatalf("body = %s, want %s", got, want)
+	}
+	if got := rec.Header().Get("X-Cache"); got != "MISS" {
+		t.Fatalf("X-Cache = %q, want MISS without a cache", got)
+	}
+}
+
+func TestDetailsUnknownIDIsNotFound(t *testing.T) {
+	h := newHarness(t, nil)
+	rec := h.do("GET", "/api/manga/unknown-id", h.token(t, false), "")
+	if rec.Code != http.StatusNotFound || errorCode(t, rec) != "manga_not_found" {
+		t.Fatalf("got %d %s, want 404 manga_not_found", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDiscoveryRoutesRequireToken(t *testing.T) {
+	h := newHarness(t, nil)
+	for _, path := range []string{"/api/manga?q=one", "/api/manga/one-piece"} {
+		rec := h.do("GET", path, "", "")
+		if rec.Code != http.StatusUnauthorized || errorCode(t, rec) != "unauthorized" {
+			t.Fatalf("%s: got %d %s, want 401 unauthorized", path, rec.Code, rec.Body.String())
+		}
+	}
+	if h.catalog.gets() != 0 || h.catalog.gotQuery != "" {
+		t.Fatal("catalog called for unauthenticated request")
+	}
+}
+
+func TestDiscoveryReportsUnavailableCatalog(t *testing.T) {
+	h := newHarness(t, fmt.Errorf("rpc: %w", catalogdomain.ErrUnavailable))
+	for _, path := range []string{"/api/manga?q=one", "/api/manga/one-piece"} {
+		rec := h.do("GET", path, h.token(t, false), "")
+		if rec.Code != http.StatusServiceUnavailable || errorCode(t, rec) != "catalog_unavailable" {
+			t.Fatalf("%s: got %d %s, want 503 catalog_unavailable", path, rec.Code, rec.Body.String())
+		}
 	}
 }

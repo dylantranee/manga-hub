@@ -77,10 +77,11 @@ func run(log *slog.Logger) error {
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: newRouter(routerDeps{
-			Verifier: tokens,
-			Accounts: accounts,
-			Release:  catalogapp.NewReleaseChapters(catalog, udp, log),
-			Log:      log,
+			Verifier:  tokens,
+			Accounts:  accounts,
+			Release:   catalogapp.NewReleaseChapters(catalog, udp, log),
+			Discovery: catalogapp.NewDiscovery(catalog),
+			Log:       log,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
