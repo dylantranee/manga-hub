@@ -241,6 +241,34 @@ func TestTCPPublishReachesEverySessionOfTheUser(t *testing.T) {
 	}
 }
 
+// F03-8
+func TestTCPPublishNeverReachesOtherUsers(t *testing.T) {
+	srv := startServer(t)
+	a, _ := login(t, srv, "u_1")
+	c, _ := login(t, srv, "u_2")
+
+	publish(t, srv, onePieceEvent("u_1", ""))
+
+	if got := a.readLine(); got != onePiece25 {
+		t.Fatalf("owner got %s, want %s", got, onePiece25)
+	}
+	c.expectNothing(300 * time.Millisecond)
+}
+
+// F03-9
+func TestTCPPublishSkipsOriginSession(t *testing.T) {
+	srv := startServer(t)
+	a, aID := login(t, srv, "u_1")
+	b, _ := login(t, srv, "u_1")
+
+	publish(t, srv, onePieceEvent("u_1", aID))
+
+	if got := b.readLine(); got != onePiece25 {
+		t.Fatalf("other session got %s, want %s", got, onePiece25)
+	}
+	a.expectNothing(300 * time.Millisecond)
+}
+
 func TestTCPBackToBackEventsArriveAsSeparateLines(t *testing.T) {
 	srv := startServer(t)
 	a, _ := login(t, srv, "u_1")

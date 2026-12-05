@@ -254,7 +254,8 @@ type progressUpdated struct {
 	Version int    `json:"version"`
 }
 
-// PublishProgress queues progress_updated for every session of ev.UserID.
+// PublishProgress queues progress_updated for every session of ev.UserID
+// except ev.OriginSessionID; other users' sessions never receive it.
 // It never blocks on the network: a session whose queue is full is dropped.
 func (s *TCPServer) PublishProgress(_ context.Context, ev librarydomain.ProgressUpdated) error {
 	b, err := json.Marshal(progressUpdated{
@@ -272,6 +273,9 @@ func (s *TCPServer) PublishProgress(_ context.Context, ev librarydomain.Progress
 	var slow []*session
 	s.mu.Lock()
 	for _, sess := range s.sessions {
+		if sess.userID != ev.UserID || sess.id == ev.OriginSessionID {
+			continue
+		}
 		select {
 		case sess.out <- line:
 		default:
