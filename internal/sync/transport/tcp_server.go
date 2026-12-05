@@ -138,6 +138,11 @@ type authOK struct {
 	SessionID string `json:"session_id"`
 }
 
+type authError struct {
+	Type    string `json:"type"`
+	Message string `json:"message"`
+}
+
 func (s *TCPServer) serve(conn net.Conn) {
 	defer func() {
 		s.mu.Lock()
@@ -157,6 +162,7 @@ func (s *TCPServer) serve(conn net.Conn) {
 	}
 	claims, err := s.verifier.Verify(m.Token)
 	if err != nil {
+		_ = s.writeLine(conn, authError{Type: "auth_error", Message: "invalid token"})
 		return
 	}
 	_ = conn.SetReadDeadline(time.Time{})

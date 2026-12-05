@@ -164,3 +164,46 @@ func TestTCPAuthValidTokenRepliesAuthOK(t *testing.T) {
 		t.Fatalf("two sessions share session_id %q", sid)
 	}
 }
+
+// F03-10
+func TestTCPAuthBadTokenGetsAuthErrorThenClosed(t *testing.T) {
+	srv := startServer(t)
+	c := dial(t, srv)
+
+	c.send(`{"type":"auth","token":"not-a-jwt"}`)
+
+	if got := c.readLine(); got != `{"type":"auth_error","message":"invalid token"}` {
+		t.Fatalf("reply = %s", got)
+	}
+	c.expectClosed(2 * time.Second)
+}
+
+// F03-10
+func TestTCPAuthTokenSignedWithOtherSecretGetsAuthError(t *testing.T) {
+	srv := startServer(t)
+	c := dial(t, srv)
+	forged, err := identityinfra.NewTokenService([]byte("other-secret"), time.Hour).
+		Issue(identitydomain.Claims{UserID: "u_1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	c.send(`{"type":"auth","token":"` + forged + `"}`)
+
+	if got := c.readLine(); got != `{"type":"auth_error","message":"invalid token"}` {
+		t.Fatalf("reply = %s", got)
+	}
+	c.expectClosed(2 * time.Second)
+}
+
+// F03-10
+func TestTCPSilentClientClosedAfterAuthTimeout(t *testing.T) {
+	srv := startServer(t, func(s *transport.TCPServer) { s.AuthTimeout = 200 * time.Millisecond })
+	c := dial(t, srv)
+
+	start := time.Now()
+	c.expectClosed(2 * time.Second)
+	if elapsed := time.Since(start); elapsed < 150*time.Millisecond {
+		t.Fatalf("closed after %v, before the auth timeout", elapsed)
+	}
+}
