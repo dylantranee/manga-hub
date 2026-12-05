@@ -374,3 +374,32 @@ func TestIDsAndQueriesAreEscaped(t *testing.T) {
 		t.Errorf("progress path %s, want /api/library/a%%2Fb/progress", rec.path)
 	}
 }
+
+func TestReleaseSendsTotalChaptersAndDecodesManga(t *testing.T) {
+	srv, rec := backend(t, 200, nil,
+		`{"manga":{"id":"berserk","title":"Berserk","total_chapters":387}}`)
+
+	m, err := newClient(srv, creds{token: "admin-jwt"}).Release(context.Background(), "berserk", 387)
+	if err != nil {
+		t.Fatalf("Release: %v", err)
+	}
+	if m.ID != "berserk" || m.TotalChapters != 387 {
+		t.Fatalf("decoded %+v", m)
+	}
+	if rec.method != "POST" || rec.path != "/api/admin/manga/berserk/release" || rec.auth != "Bearer admin-jwt" {
+		t.Errorf("request %s %s auth %q", rec.method, rec.path, rec.auth)
+	}
+	if rec.body != `{"total_chapters":387}` {
+		t.Errorf("body = %s", rec.body)
+	}
+}
+
+func TestReleaseByNonAdminIsForbidden(t *testing.T) {
+	srv, _ := backend(t, 403, nil, `{"error":{"code":"forbidden","message":"admin only"}}`)
+
+	_, err := newClient(srv, creds{token: "user-jwt"}).Release(context.Background(), "berserk", 387)
+	var apiErr *api.Error
+	if !errors.As(err, &apiErr) || apiErr.Status != 403 || apiErr.Code != "forbidden" {
+		t.Fatalf("err = %v, want 403 forbidden", err)
+	}
+}

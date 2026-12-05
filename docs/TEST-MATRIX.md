@@ -68,7 +68,7 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 | F04-5 | Release as non-admin | 403, catalog not called, nothing sent | `TestReleaseForbiddenForNonAdmin` | |
 | F04-6 | Release with bad body (missing, zero, negative, above int32, trailing data) | 400 | `TestReleaseRejectsBadBody` | |
 | F04-7 | Release unknown manga, count not greater than current, catalog down | 404, 400, 503; no notification | `TestReleaseMapsCatalogErrors`, `TestReleaseDoesNotNotifyWhenCatalogRejects` | |
-| F04-8 | Successful release | 200 with updated manga; notifier called once after `UpdateChapters` | `TestReleaseSucceedsAndNotifies`, `TestReleaseNotifiesAfterCatalogAcceptsIt` | yes |
+| F04-8 | Successful release | 200 with updated manga; notifier called once after `UpdateChapters` | `TestReleaseSucceedsAndNotifies`, `TestReleaseNotifiesAfterCatalogAcceptsIt`; demo trigger `go run ./cmd/release`: `TestReleaseLogsInAsConfiguredAdminAndReleases` (cmd/release), `TestReleaseSendsTotalChaptersAndDecodesManga` (tui/api) | yes |
 | F04-9 | Notifier fails during a release | Release still 200; failure logged | `TestReleaseSucceedsWhenNotifierFails` | |
 
 ## F05 Live discussion (WebSocket)

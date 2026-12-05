@@ -35,6 +35,16 @@ go run ./cmd/tui       # terminal client (open a second one for multi-client dem
 
 `cmd/catalog` opens `CATALOG_DB_PATH` (default `./var/catalog.db`), creates the `manga` table, and imports `SEED_PATH` (default `./data/seed.json`) only when the table is empty. Every RPC is logged with its method, arguments, status and duration. Delete the database file to re-import the seed.
 
+### Release a chapter (admin)
+
+The TUI has no admin screen. To publish a new chapter count, which updates the catalog and notifies subscribers over UDP, run with the backend up:
+
+```sh
+go run ./cmd/release berserk 387   # <manga-id> <total-chapters>
+```
+
+It logs in as `ADMIN_USERNAME` with `ADMIN_PASSWORD` from `.env` and calls `POST /api/admin/manga/:id/release`. The new count must be greater than the current one.
+
 ### Refresh the seed
 
 `data/seed.json` is committed. AniList gives no chapter count for ongoing series, so those (including `one-piece`) live in the hand-maintained `data/seed-overrides.json` with an approximate `total_chapters`; an override replaces a fetched record with the same `id`.
