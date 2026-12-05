@@ -37,6 +37,7 @@ Requires Go 1.26+ and CGO with a C compiler (see README; on Windows, MSYS2 MinGW
 - Expected values come from the spec or literals, never recomputed the way the code does.
 - Before login exists, mint tokens in tests with `identityinfra.NewTokenService(secret, ttl).Issue(...)`.
 - `go test -race ./...` must pass before a PR.
+- [docs/TEST-MATRIX.md](docs/TEST-MATRIX.md) lists the acceptance checks per feature. When a test covers a row, put its name in the Evidence column in the same PR and cite the row IDs (for example `F04-2`) in the PR description.
 
 ## Pitfalls already hit
 
