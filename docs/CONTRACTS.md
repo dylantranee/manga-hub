@@ -77,7 +77,7 @@ A user object is `{"id":"u_...","username":"alice","is_admin":false}`. A manga o
 
 | Request | Success | Errors |
 |---|---|---|
-| `POST /api/auth/register` `{"username":"alice","password":"secret123"}` | 201 `{"user":{...}}` | 400 `invalid_input` (username empty after trimming or longer than 32 characters, password shorter than 8 characters or longer than 72 bytes, the bcrypt limit), 409 `username_taken` |
+| `POST /api/auth/register` `{"username":"alice","password":"secret123"}` | 201 `{"user":{...}}`; the username is stored as typed but compared case-insensitively, so `Alice` and `alice` are the same account for register and login | 400 `invalid_input` (username empty after trimming or longer than 32 characters, password shorter than 8 characters or longer than 72 bytes, the bcrypt limit), 409 `username_taken` |
 | `POST /api/auth/login` `{"username","password"}` | 200 `{"token":"<jwt>","user":{...}}` | 400 `invalid_input`, 401 `invalid_credentials` (same response for an unknown user and a wrong password) |
 | `GET /api/manga?q=one&limit=20` | 200 `{"manga":[...]}`, `[]` when nothing matches | 503 `catalog_unavailable` |
 | `GET /api/manga/:id` | 200 `{"manga":{...}}`, header `X-Cache: HIT` or `MISS` | 404 `manga_not_found`, 503 `catalog_unavailable` |

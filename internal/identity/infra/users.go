@@ -14,11 +14,12 @@ import (
 	"github.com/dylantranee/manga-hub/internal/identity/domain"
 )
 
-// Migrate creates the users table if it does not exist.
+// Migrate creates the users table if it does not exist. Usernames are stored
+// as typed and compared case-insensitively (SQLite NOCASE folds ASCII only).
 func Migrate(db *sql.DB) error {
 	_, err := db.Exec(`CREATE TABLE IF NOT EXISTS users (
 		id            TEXT PRIMARY KEY,
-		username      TEXT UNIQUE NOT NULL,
+		username      TEXT NOT NULL UNIQUE COLLATE NOCASE,
 		password_hash TEXT NOT NULL,
 		is_admin      INTEGER NOT NULL DEFAULT 0,
 		created_at    TEXT NOT NULL

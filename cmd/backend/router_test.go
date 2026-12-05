@@ -389,6 +389,25 @@ func TestRegisterRejectsDuplicateUsername(t *testing.T) {
 	}
 }
 
+func TestUsernamesAreCaseInsensitive(t *testing.T) {
+	h := newHarness(t, nil)
+	if rec := h.do("POST", "/api/auth/register", "", `{"username":"alice","password":"secret123"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("register: %d %s", rec.Code, rec.Body.String())
+	}
+	rec := h.do("POST", "/api/auth/register", "", `{"username":"Alice","password":"another123"}`)
+	if rec.Code != http.StatusConflict || errorCode(t, rec) != "username_taken" {
+		t.Fatalf("register Alice: got %d %s, want 409 username_taken", rec.Code, rec.Body.String())
+	}
+	rec, body := h.login(t, "ALICE", "secret123")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("login ALICE: got %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	// The stored username keeps the case it was registered with.
+	if body.User.Username != "alice" {
+		t.Fatalf("username = %q, want alice", body.User.Username)
+	}
+}
+
 func TestRegisterRejectsInvalidInput(t *testing.T) {
 	h := newHarness(t, nil)
 	cases := map[string]struct{ body, code string }{
