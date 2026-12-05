@@ -2,6 +2,8 @@
 
 IT096IU Net-Centric Programming project, Group 04. A Go/Gin backend, a separate gRPC Manga Catalog Service, and a tview terminal client, connected over HTTP, TCP, UDP, WebSocket and gRPC.
 
+Team: Van Tran (@dylantranee), Khoi Nguyen (@enemkayy).
+
 > Work in progress. Sections marked TBD are filled in as features land. See [docs/PLAN.md](docs/PLAN.md) and [docs/CONTRACTS.md](docs/CONTRACTS.md).
 
 ## Prerequisites

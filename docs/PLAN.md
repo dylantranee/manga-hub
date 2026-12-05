@@ -28,9 +28,9 @@ Each owner must be able to explain their features end to end during the demo Q&A
 | AniList seed import | Van Tran |
 | TUI shell, safe event dispatch, Login, Browser, Details, Library screens | Van Tran |
 | Admin release endpoint, `/ws` auth route, integration interfaces and stubs | Van Tran |
-| F04 New-chapter notifications (UDP) | @enemkayy |
-| F05 Live discussion (WebSocket rooms) | @enemkayy |
-| TUI Discussion, Notifications, Connection Status screens | @enemkayy |
+| F04 New-chapter notifications (UDP) | Khoi Nguyen |
+| F05 Live discussion (WebSocket rooms) | Khoi Nguyen |
+| TUI Discussion, Notifications, Connection Status screens | Khoi Nguyen |
 
 ## Architecture (Domain-Driven Design)
 
