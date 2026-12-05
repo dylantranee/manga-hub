@@ -1,24 +1,30 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/redis/go-redis/v9"
 	"golang.org/x/crypto/bcrypt"
 
 	catalogapp "github.com/dylantranee/manga-hub/internal/catalog/app"
 	catalogdomain "github.com/dylantranee/manga-hub/internal/catalog/domain"
+	cataloginfra "github.com/dylantranee/manga-hub/internal/catalog/infra"
 	identityapp "github.com/dylantranee/manga-hub/internal/identity/app"
 	identitydomain "github.com/dylantranee/manga-hub/internal/identity/domain"
 	identityinfra "github.com/dylantranee/manga-hub/internal/identity/infra"
@@ -27,16 +33,85 @@ import (
 
 func init() { gin.SetMode(gin.TestMode) }
 
+// fakeCatalog stands in for the gRPC catalog. It holds a fixed set of records
+// and counts GetManga calls so cache tests can tell a HIT from a MISS.
 type fakeCatalog struct {
-	catalogdomain.Catalog
-	err error
+	mu       sync.Mutex
+	err      error
+	records  map[string]catalogdomain.Manga
+	getCalls int
+	gotLimit int
+	gotQuery string
+	// afterRead, if set, runs once after GetManga has read its record and
+	// before it returns, to interleave another request deterministically.
+	afterRead func()
+}
+
+func newFakeCatalog(err error) *fakeCatalog {
+	return &fakeCatalog{err: err, records: map[string]catalogdomain.Manga{
+		"one-piece": {ID: "one-piece", Title: "One Piece", Author: "Eiichiro Oda", Genres: []string{"action", "adventure"},
+			Status: "ongoing", TotalChapters: 1100, Description: "Pirates."},
+		"naruto": {ID: "naruto", Title: "Naruto", Author: "Masashi Kishimoto", Genres: []string{"action"},
+			Status: "completed", TotalChapters: 700, Description: "Ninjas."},
+	}}
+}
+
+func (f *fakeCatalog) SearchManga(_ context.Context, query string, limit int) ([]catalogdomain.Manga, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.gotQuery, f.gotLimit = query, limit
+	if f.err != nil {
+		return nil, f.err
+	}
+	var out []catalogdomain.Manga
+	for _, id := range []string{"naruto", "one-piece"} {
+		m := f.records[id]
+		if strings.Contains(strings.ToLower(m.Title), strings.ToLower(query)) && len(out) < limit {
+			out = append(out, m)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeCatalog) GetManga(_ context.Context, id string) (catalogdomain.Manga, error) {
+	f.mu.Lock()
+	f.getCalls++
+	m, ok := f.records[id]
+	err := f.err
+	hook := f.afterRead
+	f.afterRead = nil
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	if err != nil {
+		return catalogdomain.Manga{}, err
+	}
+	if !ok {
+		return catalogdomain.Manga{}, catalogdomain.ErrNotFound
+	}
+	return m, nil
 }
 
 func (f *fakeCatalog) UpdateChapters(_ context.Context, id string, total int) (catalogdomain.Manga, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
 	if f.err != nil {
 		return catalogdomain.Manga{}, f.err
 	}
-	return catalogdomain.Manga{ID: id, Title: "One Piece", TotalChapters: total}, nil
+	m, ok := f.records[id]
+	if !ok {
+		m = catalogdomain.Manga{ID: id, Title: "One Piece"}
+	}
+	m.TotalChapters = total
+	f.records[id] = m
+	return m, nil
+}
+
+func (f *fakeCatalog) gets() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.getCalls
 }
 
 type fakeNotifier struct {
@@ -53,13 +128,26 @@ type harness struct {
 	tokens   *identityinfra.TokenService
 	accounts *identityapp.Accounts
 	notifier *fakeNotifier
+	catalog  *fakeCatalog
+}
+
+// harnessOpts varies the router harness. The zero value is a healthy fake
+// catalog, no cache and discarded logs.
+type harnessOpts struct {
+	CatalogErr error                    // returned by every fake catalog call
+	Cache      catalogdomain.MangaCache // nil disables caching
+	Logs       io.Writer                // backend log output; nil discards it
 }
 
 // newHarness builds the real router with the real identity stack on a
 // temp-dir SQLite database; only the catalog and the notifier are fakes.
-func newHarness(t *testing.T, catalogErr error) harness {
+func newHarness(t *testing.T, o harnessOpts) harness {
 	t.Helper()
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	logs := o.Logs
+	if logs == nil {
+		logs = io.Discard
+	}
+	log := slog.New(slog.NewTextHandler(logs, nil))
 	tokens := identityinfra.NewTokenService([]byte("test-secret"), time.Hour)
 	db, err := sqlite.Open(filepath.Join(t.TempDir(), "backend.db"))
 	if err != nil {
@@ -71,13 +159,15 @@ func newHarness(t *testing.T, catalogErr error) harness {
 		t.Fatal(err)
 	}
 	n := &fakeNotifier{}
+	cat := newFakeCatalog(o.CatalogErr)
 	r := newRouter(routerDeps{
-		Verifier: tokens,
-		Accounts: accounts,
-		Release:  catalogapp.NewReleaseChapters(&fakeCatalog{err: catalogErr}, n, log),
-		Log:      log,
+		Verifier:  tokens,
+		Accounts:  accounts,
+		Release:   catalogapp.NewReleaseChapters(cat, n, o.Cache, log),
+		Discovery: catalogapp.NewDiscovery(cat, o.Cache, log),
+		Log:       log,
 	})
-	return harness{router: r, tokens: tokens, accounts: accounts, notifier: n}
+	return harness{router: r, tokens: tokens, accounts: accounts, notifier: n, catalog: cat}
 }
 
 func (h harness) token(t *testing.T, admin bool) string {
@@ -118,7 +208,7 @@ func errorCode(t *testing.T, rec *httptest.ResponseRecorder) string {
 }
 
 func TestHealthNeedsNoAuth(t *testing.T) {
-	rec := newHarness(t, nil).do("GET", "/api/health", "", "")
+	rec := newHarness(t, harnessOpts{}).do("GET", "/api/health", "", "")
 	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"ok"`) {
 		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
 	}
@@ -127,7 +217,7 @@ func TestHealthNeedsNoAuth(t *testing.T) {
 const releasePath = "/api/admin/manga/one-piece/release"
 
 func TestReleaseRejectsMissingOrBadToken(t *testing.T) {
-	h := newHarness(t, nil)
+	h := newHarness(t, harnessOpts{})
 	for name, header := range map[string]string{
 		"no header":  "",
 		"bad token":  "Bearer not-a-jwt",
@@ -152,7 +242,7 @@ func TestReleaseRejectsMissingOrBadToken(t *testing.T) {
 }
 
 func TestReleaseForbiddenForNonAdmin(t *testing.T) {
-	h := newHarness(t, nil)
+	h := newHarness(t, harnessOpts{})
 	// The admin check comes before body validation, so an invalid body is 403 too.
 	for _, body := range []string{`{"total_chapters":1101}`, `{}`} {
 		rec := h.do("POST", releasePath, h.token(t, false), body)
@@ -166,7 +256,7 @@ func TestReleaseForbiddenForNonAdmin(t *testing.T) {
 }
 
 func TestReleaseRejectsBadBody(t *testing.T) {
-	h := newHarness(t, nil)
+	h := newHarness(t, harnessOpts{})
 	cases := map[string]struct{ body, code string }{
 		"empty":         {"", "invalid_body"},
 		"not json":      {"chapters please", "invalid_body"},
@@ -177,6 +267,7 @@ func TestReleaseRejectsBadBody(t *testing.T) {
 		"negative":      {`{"total_chapters":-5}`, "invalid_chapter"},
 		// 2^32 + 1101 would wrap to 1101 in the int32 proto field.
 		"above int32": {`{"total_chapters":4294968397}`, "invalid_chapter"},
+		"int32 max+1": {`{"total_chapters":2147483648}`, "invalid_chapter"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -204,7 +295,7 @@ func TestReleaseMapsCatalogErrors(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.err.Error(), func(t *testing.T) {
-			h := newHarness(t, fmt.Errorf("wrapped: %w", tc.err))
+			h := newHarness(t, harnessOpts{CatalogErr: fmt.Errorf("wrapped: %w", tc.err)})
 			rec := h.do("POST", releasePath, h.token(t, true), `{"total_chapters":1101}`)
 			if rec.Code != tc.want || errorCode(t, rec) != tc.code {
 				t.Fatalf("got %d %s, want %d %s", rec.Code, rec.Body.String(), tc.want, tc.code)
@@ -217,7 +308,7 @@ func TestReleaseMapsCatalogErrors(t *testing.T) {
 }
 
 func TestReleaseSucceedsAndNotifies(t *testing.T) {
-	h := newHarness(t, nil)
+	h := newHarness(t, harnessOpts{})
 	rec := h.do("POST", releasePath, h.token(t, true), `{"total_chapters":1101}`)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
@@ -232,7 +323,7 @@ func TestReleaseSucceedsAndNotifies(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Manga.ID != "one-piece" || body.Manga.TotalChapters != 1101 || !strings.Contains(rec.Body.String(), `"genres":[]`) {
+	if body.Manga.ID != "one-piece" || body.Manga.TotalChapters != 1101 || !strings.Contains(rec.Body.String(), `"genres":["action","adventure"]`) {
 		t.Fatalf("body = %s", rec.Body.String())
 	}
 	want := catalogdomain.ChapterReleased{MangaID: "one-piece", Title: "One Piece", TotalChapters: 1101}
@@ -242,7 +333,7 @@ func TestReleaseSucceedsAndNotifies(t *testing.T) {
 }
 
 func TestWebSocketRouteRequiresAuthBeforeUpgrade(t *testing.T) {
-	h := newHarness(t, nil)
+	h := newHarness(t, harnessOpts{})
 	upgrade := func(token string) *httptest.ResponseRecorder {
 		req := httptest.NewRequest("GET", "/ws", nil)
 		req.Header.Set("Connection", "Upgrade")
@@ -268,14 +359,14 @@ func TestWebSocketRouteRequiresAuthBeforeUpgrade(t *testing.T) {
 }
 
 func TestUnknownRouteUsesErrorEnvelope(t *testing.T) {
-	rec := newHarness(t, nil).do("GET", "/api/nope", "", "")
+	rec := newHarness(t, harnessOpts{}).do("GET", "/api/nope", "", "")
 	if rec.Code != http.StatusNotFound || errorCode(t, rec) != "not_found" {
 		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
 	}
 }
 
 func TestPanicUsesErrorEnvelope(t *testing.T) {
-	h := newHarness(t, nil)
+	h := newHarness(t, harnessOpts{})
 	// A nil Release use case panics inside the handler.
 	r := newRouter(routerDeps{Verifier: h.tokens, Accounts: h.accounts, Release: nil, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
 	req := httptest.NewRequest("POST", releasePath, strings.NewReader(`{"total_chapters":1101}`))
@@ -295,7 +386,7 @@ type userJSON struct {
 }
 
 func TestRegisterCreatesAccount(t *testing.T) {
-	h := newHarness(t, nil)
+	h := newHarness(t, harnessOpts{})
 	rec := h.do("POST", "/api/auth/register", "", `{"username":"alice","password":"secret123"}`)
 	if rec.Code != http.StatusCreated {
 		t.Fatalf("status = %d, body %s, want 201", rec.Code, rec.Body.String())
@@ -332,7 +423,7 @@ func (h harness) login(t *testing.T, username, password string) (*httptest.Respo
 }
 
 func TestRegisterThenLoginReturnsUsableToken(t *testing.T) {
-	h := newHarness(t, nil)
+	h := newHarness(t, harnessOpts{})
 	if rec := h.do("POST", "/api/auth/register", "", `{"username":"alice","password":"secret123"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("register: %d %s", rec.Code, rec.Body.String())
 	}
@@ -357,7 +448,7 @@ func TestRegisterThenLoginReturnsUsableToken(t *testing.T) {
 }
 
 func TestLoginRejectsWrongPasswordAndUnknownUserAlike(t *testing.T) {
-	h := newHarness(t, nil)
+	h := newHarness(t, harnessOpts{})
 	if rec := h.do("POST", "/api/auth/register", "", `{"username":"alice","password":"secret123"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("register: %d %s", rec.Code, rec.Body.String())
 	}
@@ -374,7 +465,7 @@ func TestLoginRejectsWrongPasswordAndUnknownUserAlike(t *testing.T) {
 }
 
 func TestLoginRejectsPasswordOverBcryptLimit(t *testing.T) {
-	h := newHarness(t, nil)
+	h := newHarness(t, harnessOpts{})
 	pw72 := strings.Repeat("p", 72)
 	if rec := h.do("POST", "/api/auth/register", "", `{"username":"alice","password":"`+pw72+`"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("register with 72-byte password: %d %s", rec.Code, rec.Body.String())
@@ -390,7 +481,7 @@ func TestLoginRejectsPasswordOverBcryptLimit(t *testing.T) {
 }
 
 func TestRegisterRejectsDuplicateUsername(t *testing.T) {
-	h := newHarness(t, nil)
+	h := newHarness(t, harnessOpts{})
 	if rec := h.do("POST", "/api/auth/register", "", `{"username":"alice","password":"secret123"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("register: %d %s", rec.Code, rec.Body.String())
 	}
@@ -406,7 +497,7 @@ func TestRegisterRejectsDuplicateUsername(t *testing.T) {
 }
 
 func TestUsernamesAreCaseInsensitive(t *testing.T) {
-	h := newHarness(t, nil)
+	h := newHarness(t, harnessOpts{})
 	if rec := h.do("POST", "/api/auth/register", "", `{"username":"alice","password":"secret123"}`); rec.Code != http.StatusCreated {
 		t.Fatalf("register: %d %s", rec.Code, rec.Body.String())
 	}
@@ -425,7 +516,7 @@ func TestUsernamesAreCaseInsensitive(t *testing.T) {
 }
 
 func TestRegisterRejectsInvalidInput(t *testing.T) {
-	h := newHarness(t, nil)
+	h := newHarness(t, harnessOpts{})
 	cases := map[string]struct{ body, code string }{
 		"empty username":      {`{"username":"","password":"secret123"}`, "invalid_input"},
 		"whitespace username": {`{"username":"   ","password":"secret123"}`, "invalid_input"},
@@ -454,7 +545,7 @@ func TestRegisterRejectsInvalidInput(t *testing.T) {
 }
 
 func TestSeededAdminCanLogInAndRelease(t *testing.T) {
-	h := newHarness(t, nil)
+	h := newHarness(t, harnessOpts{})
 	if err := h.accounts.EnsureAdmin(context.Background(), "admin", "adminpass1"); err != nil {
 		t.Fatal(err)
 	}
@@ -471,7 +562,7 @@ func TestSeededAdminCanLogInAndRelease(t *testing.T) {
 }
 
 func TestAdminSeedNeverOverwritesExistingUser(t *testing.T) {
-	h := newHarness(t, nil)
+	h := newHarness(t, harnessOpts{})
 	ctx := context.Background()
 	if err := h.accounts.EnsureAdmin(ctx, "admin", "adminpass1"); err != nil {
 		t.Fatal(err)
@@ -511,7 +602,7 @@ func TestAdminSeedNeverOverwritesExistingUser(t *testing.T) {
 }
 
 func TestAuthRejectsBodyOverOneMiB(t *testing.T) {
-	h := newHarness(t, nil)
+	h := newHarness(t, harnessOpts{})
 	// Valid JSON just over 1 MiB (1<<20 bytes).
 	huge := `{"username":"alice","password":"` + strings.Repeat("p", 1<<20) + `"}`
 	for _, path := range []string{"/api/auth/register", "/api/auth/login"} {
@@ -523,7 +614,7 @@ func TestAuthRejectsBodyOverOneMiB(t *testing.T) {
 }
 
 func TestLoginRejectsInvalidBody(t *testing.T) {
-	h := newHarness(t, nil)
+	h := newHarness(t, harnessOpts{})
 	cases := map[string]struct{ body, code string }{
 		"empty username": {`{"username":" ","password":"secret123"}`, "invalid_input"},
 		"empty password": {`{"username":"alice","password":""}`, "invalid_input"},
@@ -536,5 +627,258 @@ func TestLoginRejectsInvalidBody(t *testing.T) {
 				t.Fatalf("got %d %s, want 400 %s", rec.Code, rec.Body.String(), tc.code)
 			}
 		})
+	}
+}
+
+// mangaList decodes {"manga":[...]} into the ids it lists.
+func mangaList(t *testing.T, rec *httptest.ResponseRecorder) []string {
+	t.Helper()
+	var body struct {
+		Manga []struct {
+			ID string `json:"id"`
+		} `json:"manga"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("body %q: %v", rec.Body.String(), err)
+	}
+	ids := make([]string, 0, len(body.Manga))
+	for _, m := range body.Manga {
+		ids = append(ids, m.ID)
+	}
+	return ids
+}
+
+func TestSearchReturnsMatches(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	rec := h.do("GET", "/api/manga?q=piece", h.token(t, false), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	if ids := mangaList(t, rec); len(ids) != 1 || ids[0] != "one-piece" {
+		t.Fatalf("ids = %v, want [one-piece]", ids)
+	}
+	if !strings.Contains(rec.Body.String(), `"author":"Eiichiro Oda"`) || !strings.Contains(rec.Body.String(), `"total_chapters":1100`) {
+		t.Fatalf("body = %s", rec.Body.String())
+	}
+}
+
+func TestSearchWithNoMatchesReturnsEmptyArray(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	rec := h.do("GET", "/api/manga?q=zzz-no-such-title", h.token(t, false), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"manga":[]}` {
+		t.Fatalf("body = %s, want {\"manga\":[]}", got)
+	}
+}
+
+func TestSearchLimit(t *testing.T) {
+	cases := map[string]int{
+		"/api/manga?q=one":          20,
+		"/api/manga?q=one&limit=1":  1,
+		"/api/manga?q=one&limit=50": 50,
+	}
+	for path, want := range cases {
+		h := newHarness(t, harnessOpts{})
+		rec := h.do("GET", path, h.token(t, false), "")
+		if rec.Code != http.StatusOK || h.catalog.gotLimit != want {
+			t.Fatalf("%s: got %d, catalog limit %d, want 200 with limit %d", path, rec.Code, h.catalog.gotLimit, want)
+		}
+	}
+}
+
+func TestSearchRejectsBadLimit(t *testing.T) {
+	for _, limit := range []string{"0", "-1", "51", "abc", "1.5", ""} {
+		h := newHarness(t, harnessOpts{})
+		rec := h.do("GET", "/api/manga?q=one&limit="+limit, h.token(t, false), "")
+		if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "invalid_input" {
+			t.Fatalf("limit %q: got %d %s, want 400 invalid_input", limit, rec.Code, rec.Body.String())
+		}
+		if h.catalog.gotLimit != 0 {
+			t.Fatalf("limit %q: catalog called", limit)
+		}
+	}
+}
+
+// onePieceDetails is the exact details body for the fake catalog's one-piece.
+const onePieceDetails = `{"manga":{"id":"one-piece","title":"One Piece","author":"Eiichiro Oda","genres":["action","adventure"],"status":"ongoing","total_chapters":1100,"description":"Pirates."}}`
+
+func TestDetailsReturnsRecord(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	rec := h.do("GET", "/api/manga/one-piece", h.token(t, false), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
+	}
+	want := onePieceDetails
+	if got := strings.TrimSpace(rec.Body.String()); got != want {
+		t.Fatalf("body = %s, want %s", got, want)
+	}
+	if got := rec.Header().Get("X-Cache"); got != "MISS" {
+		t.Fatalf("X-Cache = %q, want MISS without a cache", got)
+	}
+}
+
+func TestDetailsUnknownIDIsNotFound(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	rec := h.do("GET", "/api/manga/unknown-id", h.token(t, false), "")
+	if rec.Code != http.StatusNotFound || errorCode(t, rec) != "manga_not_found" {
+		t.Fatalf("got %d %s, want 404 manga_not_found", rec.Code, rec.Body.String())
+	}
+}
+
+// redisCache connects to the Redis at REDIS_ADDR (default localhost:6379) and
+// skips the test when none is reachable. Keys get a per-test prefix and are
+// deleted afterwards so parallel runs do not interfere.
+func redisCache(t *testing.T) *cataloginfra.RedisCache {
+	t.Helper()
+	addr := os.Getenv("REDIS_ADDR")
+	if addr == "" {
+		addr = "localhost:6379"
+	}
+	rdb := redis.NewClient(&redis.Options{Addr: addr})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := rdb.Ping(ctx).Err(); err != nil {
+		_ = rdb.Close()
+		t.Skipf("Redis not reachable at %s (%v); set REDIS_ADDR or start redis-server to run this test", addr, err)
+	}
+	prefix := fmt.Sprintf("test:%s:%d:manga:", t.Name(), time.Now().UnixNano())
+	cache := cataloginfra.NewRedisCache(addr, prefix, time.Minute)
+	t.Cleanup(func() {
+		_ = cache.Close()
+		ctx := context.Background()
+		iter := rdb.Scan(ctx, 0, prefix+"*", 100).Iterator()
+		for iter.Next(ctx) {
+			rdb.Del(ctx, iter.Val())
+		}
+		_ = rdb.Close()
+	})
+	return cache
+}
+
+func TestDetailsCachedInRedis(t *testing.T) {
+	h := newHarness(t, harnessOpts{Cache: redisCache(t)})
+	tok := h.token(t, false)
+
+	first := h.do("GET", "/api/manga/one-piece", tok, "")
+	second := h.do("GET", "/api/manga/one-piece", tok, "")
+
+	if first.Code != http.StatusOK || first.Header().Get("X-Cache") != "MISS" {
+		t.Fatalf("first: %d X-Cache=%q, want 200 MISS", first.Code, first.Header().Get("X-Cache"))
+	}
+	if second.Code != http.StatusOK || second.Header().Get("X-Cache") != "HIT" {
+		t.Fatalf("second: %d X-Cache=%q, want 200 HIT", second.Code, second.Header().Get("X-Cache"))
+	}
+	if got := strings.TrimSpace(second.Body.String()); got != onePieceDetails {
+		t.Fatalf("cached body = %s, want %s", got, onePieceDetails)
+	}
+	if got := h.catalog.gets(); got != 1 {
+		t.Fatalf("catalog GetManga called %d times, want 1", got)
+	}
+}
+
+func TestReleaseInvalidatesCachedDetails(t *testing.T) {
+	h := newHarness(t, harnessOpts{Cache: redisCache(t)})
+	tok := h.token(t, false)
+
+	h.do("GET", "/api/manga/one-piece", tok, "") // MISS, now cached
+	if rec := h.do("GET", "/api/manga/one-piece", tok, ""); rec.Header().Get("X-Cache") != "HIT" {
+		t.Fatalf("before release: X-Cache=%q, want HIT", rec.Header().Get("X-Cache"))
+	}
+	if rec := h.do("POST", releasePath, h.token(t, true), `{"total_chapters":1101}`); rec.Code != http.StatusOK {
+		t.Fatalf("release: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec := h.do("GET", "/api/manga/one-piece", tok, "")
+	if rec.Code != http.StatusOK || rec.Header().Get("X-Cache") != "MISS" {
+		t.Fatalf("after release: %d X-Cache=%q, want 200 MISS", rec.Code, rec.Header().Get("X-Cache"))
+	}
+	if !strings.Contains(rec.Body.String(), `"total_chapters":1101`) {
+		t.Fatalf("after release: body %s, want total_chapters 1101", rec.Body.String())
+	}
+}
+
+func TestReleaseDuringDetailsReadDoesNotLeaveStaleCache(t *testing.T) {
+	h := newHarness(t, harnessOpts{Cache: redisCache(t)})
+	tok := h.token(t, false)
+	// The details request reads 1100 from the catalog, then the release to
+	// 1101 completes (and invalidates) before that request writes the cache.
+	h.catalog.afterRead = func() {
+		if rec := h.do("POST", releasePath, h.token(t, true), `{"total_chapters":1101}`); rec.Code != http.StatusOK {
+			t.Errorf("release: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	if rec := h.do("GET", "/api/manga/one-piece", tok, ""); rec.Code != http.StatusOK {
+		t.Fatalf("racing GET: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec := h.do("GET", "/api/manga/one-piece", tok, "")
+	if rec.Header().Get("X-Cache") != "MISS" || !strings.Contains(rec.Body.String(), `"total_chapters":1101`) {
+		t.Fatalf("after release: X-Cache=%q body %s, want MISS with total_chapters 1101", rec.Header().Get("X-Cache"), rec.Body.String())
+	}
+}
+
+func TestDetailsServedFromCatalogWhenRedisDown(t *testing.T) {
+	// Reserve a port, then close it: nothing listens there.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadAddr := l.Addr().String()
+	l.Close()
+
+	cache := cataloginfra.NewRedisCache(deadAddr, "manga:", time.Minute)
+	t.Cleanup(func() { _ = cache.Close() })
+	var logs bytes.Buffer
+	h := newHarness(t, harnessOpts{Cache: cache, Logs: &logs})
+	tok := h.token(t, false)
+
+	for i := range 2 {
+		start := time.Now()
+		rec := h.do("GET", "/api/manga/one-piece", tok, "")
+		if elapsed := time.Since(start); elapsed > time.Second {
+			t.Fatalf("request %d took %v with Redis down, want under 1s", i, elapsed)
+		}
+		if rec.Code != http.StatusOK || rec.Header().Get("X-Cache") != "MISS" {
+			t.Fatalf("request %d: %d X-Cache=%q, want 200 MISS", i, rec.Code, rec.Header().Get("X-Cache"))
+		}
+		if !strings.Contains(rec.Body.String(), `"total_chapters":1100`) {
+			t.Fatalf("request %d: body %s", i, rec.Body.String())
+		}
+	}
+	if got := h.catalog.gets(); got != 2 {
+		t.Fatalf("catalog GetManga called %d times, want 2", got)
+	}
+	if !strings.Contains(logs.String(), "level=WARN") {
+		t.Fatalf("no warning logged; logs:\n%s", logs.String())
+	}
+
+	// A release still succeeds; only the invalidation fails.
+	if rec := h.do("POST", releasePath, h.token(t, true), `{"total_chapters":1101}`); rec.Code != http.StatusOK {
+		t.Fatalf("release with Redis down: %d %s, want 200", rec.Code, rec.Body.String())
+	}
+}
+
+func TestDiscoveryRoutesRequireToken(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	for _, path := range []string{"/api/manga?q=one", "/api/manga/one-piece"} {
+		rec := h.do("GET", path, "", "")
+		if rec.Code != http.StatusUnauthorized || errorCode(t, rec) != "unauthorized" {
+			t.Fatalf("%s: got %d %s, want 401 unauthorized", path, rec.Code, rec.Body.String())
+		}
+	}
+	if h.catalog.gets() != 0 || h.catalog.gotQuery != "" {
+		t.Fatal("catalog called for unauthenticated request")
+	}
+}
+
+func TestDiscoveryReportsUnavailableCatalog(t *testing.T) {
+	h := newHarness(t, harnessOpts{CatalogErr: fmt.Errorf("rpc: %w", catalogdomain.ErrUnavailable)})
+	for _, path := range []string{"/api/manga?q=one", "/api/manga/one-piece"} {
+		rec := h.do("GET", path, h.token(t, false), "")
+		if rec.Code != http.StatusServiceUnavailable || errorCode(t, rec) != "catalog_unavailable" {
+			t.Fatalf("%s: got %d %s, want 503 catalog_unavailable", path, rec.Code, rec.Body.String())
+		}
 	}
 }

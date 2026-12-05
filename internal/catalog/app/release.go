@@ -8,16 +8,17 @@ import (
 )
 
 // ReleaseChapters is the admin "new chapter" use case: update the catalog,
-// then notify subscribers.
+// drop the cached record, then notify subscribers.
 type ReleaseChapters struct {
 	catalog  domain.Catalog
 	notifier domain.ChapterNotifier
+	cache    domain.MangaCache
 	log      *slog.Logger
 }
 
-// NewReleaseChapters wires the use case.
-func NewReleaseChapters(c domain.Catalog, n domain.ChapterNotifier, log *slog.Logger) *ReleaseChapters {
-	return &ReleaseChapters{catalog: c, notifier: n, log: log}
+// NewReleaseChapters wires the use case. A nil cache disables invalidation.
+func NewReleaseChapters(c domain.Catalog, n domain.ChapterNotifier, cache domain.MangaCache, log *slog.Logger) *ReleaseChapters {
+	return &ReleaseChapters{catalog: c, notifier: n, cache: cache, log: log}
 }
 
 // Release sets id's chapter count to total. Subscribers are notified only once
@@ -26,6 +27,12 @@ func (uc *ReleaseChapters) Release(ctx context.Context, id string, total int) (d
 	m, err := uc.catalog.UpdateChapters(ctx, id, total)
 	if err != nil {
 		return domain.Manga{}, err
+	}
+	if uc.cache != nil {
+		if err := uc.cache.Delete(ctx, m.ID); err != nil {
+			// The stale copy expires after CACHE_TTL; the release has succeeded.
+			uc.log.Warn("manga cache invalidation failed", "manga_id", m.ID, "err", err)
+		}
 	}
 	ev := domain.ChapterReleased{MangaID: m.ID, Title: m.Title, TotalChapters: m.TotalChapters}
 	if err := uc.notifier.NotifyChapterReleased(ctx, ev); err != nil {

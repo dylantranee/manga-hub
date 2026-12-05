@@ -32,12 +32,12 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 
 | ID | Check | Expected | Evidence | Demo |
 |---|---|---|---|---|
-| F02-1 | Search by title from the TUI | Matching list; selectable with keyboard | planned: router + TUI | yes |
+| F02-1 | Search by title from the TUI | Matching list; selectable with keyboard | `TestSearchReturnsMatches`; planned: TUI | yes |
 | F02-2 | Select one record | Details show title, author, genres, status, total chapters, description | planned: TUI | yes |
-| F02-3 | Search with no matches | 200 with empty list; TUI shows "no results" | `TestServerSearchWithNoMatchReturnsEmptyList`; planned: router | yes |
-| F02-4 | `GET /api/manga/unknown-id` | 404 | planned: router | |
+| F02-3 | Search with no matches | 200 with empty list; TUI shows "no results" | `TestServerSearchWithNoMatchReturnsEmptyList`, `TestSearchWithNoMatchesReturnsEmptyArray`; planned: TUI | yes |
+| F02-4 | `GET /api/manga/unknown-id` | 404 | `TestDetailsUnknownIDIsNotFound` | |
 | F02-5 | Backend reads catalog data only through gRPC | Backend has no catalog DB path or `manga` table | manual (code review) | |
-| F02-6 | Stop `cmd/catalog`, search again | 503 within `GRPC_TIMEOUT` (2s); TUI shows a controlled error, no hang | `TestClientEnforcesTimeoutOnSlowServer`, `TestClientReportsUnreachableServerAsUnavailable`; planned: manual | yes |
+| F02-6 | Stop `cmd/catalog`, search again | 503 within `GRPC_TIMEOUT` (2s); TUI shows a controlled error, no hang | `TestClientEnforcesTimeoutOnSlowServer`, `TestClientReportsUnreachableServerAsUnavailable`, `TestDiscoveryReportsUnavailableCatalog`; planned: manual | yes |
 
 ## F03 Library and progress (HTTP + TCP)
 
@@ -89,8 +89,8 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 | F06-1 | `.proto` defines `SearchManga`, `GetManga`, `UpdateChapters`; stubs generated | Committed in `proto/catalog/v1` | manual (merged in #3) | |
 | F06-2 | Catalog runs as its own process with its own SQLite | `cmd/catalog` owns `manga`; backend owns none of it | manual (`go run ./cmd/catalog` opens `CATALOG_DB_PATH`) | yes |
 | F06-3 | A TUI search produces a real gRPC call | Visible in catalog log | planned: manual (`cmd/catalog` logs method, args, code and duration per RPC) | yes |
-| F06-4 | `GetManga` with an unknown ID | `NotFound` → 404 | `TestClientMapsStatusCodesToDomainErrors`, `TestServerGetMangaUnknownIDIsNotFound`; planned: router (404) | yes |
-| F06-5 | `UpdateChapters` with a count not greater than current | `InvalidArgument` → 400 | `TestClientMapsStatusCodesToDomainErrors`, `TestServerUpdateChaptersNotGreaterIsInvalidAndKeepsCount`; planned: router (400) | |
+| F06-4 | `GetManga` with an unknown ID | `NotFound` → 404 | `TestClientMapsStatusCodesToDomainErrors`, `TestServerGetMangaUnknownIDIsNotFound`, `TestDetailsUnknownIDIsNotFound`, `TestReleaseMapsCatalogErrors` | yes |
+| F06-5 | `UpdateChapters` with a count not greater than current | `InvalidArgument` → 400 | `TestClientMapsStatusCodesToDomainErrors`, `TestServerUpdateChaptersNotGreaterIsInvalidAndKeepsCount`, `TestReleaseMapsCatalogErrors` | |
 | F06-6 | Every backend call carries a deadline | Slow or stopped catalog → `Unavailable` within `GRPC_TIMEOUT` | `TestClientEnforcesTimeoutOnSlowServer` | yes |
 | F06-7 | Seed import | At least 30 manga across at least 4 genres; imported only when the catalog is empty | `TestImportSeedFillsEmptyCatalog`, `TestImportSeedSkipsNonEmptyCatalog`, `TestCommittedSeedMeetsSpec` | |
 
@@ -98,10 +98,10 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 
 | ID | Check | Expected | Evidence | Demo |
 |---|---|---|---|---|
-| F07-1 | `GET /api/manga/:id` twice | `X-Cache: MISS`, then `HIT` | planned: router with Redis | yes |
-| F07-2 | Release a chapter, then GET again | `MISS` with the new chapter count | planned: router with Redis | yes |
+| F07-1 | `GET /api/manga/:id` twice | `X-Cache: MISS`, then `HIT` | `TestDetailsCachedInRedis` | yes |
+| F07-2 | Release a chapter, then GET again | `MISS` with the new chapter count | `TestReleaseInvalidatesCachedDetails` | yes |
 | F07-3 | Wait past `CACHE_TTL` (30s) | `MISS` | planned: manual | |
-| F07-4 | Stop Redis, GET | 200 from gRPC, `X-Cache: MISS`; warning logged | planned: router with Redis down | yes |
+| F07-4 | Stop Redis, GET | 200 from gRPC, `X-Cache: MISS`; warning logged | `TestDetailsServedFromCatalogWhenRedisDown` | yes |
 
 ## TUI and cross-cutting
 
