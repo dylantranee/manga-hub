@@ -31,6 +31,7 @@ type Library struct {
 	msg      *tview.TextView
 	selected string // manga ID in the editor
 	seq      int
+	epoch    int // bumped by Reset; replies from before it are dropped
 }
 
 // NewLibrary builds the Library screen.
@@ -78,14 +79,14 @@ func (l *Library) reload() {
 	l.seq++
 	seq := l.seq
 	showInfo(l.msg, "Loading...")
-	async(l.deps.Dispatch, func(ctx context.Context) ([]api.Entry, error) {
+	async(l.deps, func(ctx context.Context) ([]api.Entry, error) {
 		return l.deps.API.Library(ctx)
 	}, func(entries []api.Entry, err error) {
 		if seq != l.seq {
 			return
 		}
 		if err != nil {
-			showError(l.msg, err)
+			l.deps.fail(l.msg, err)
 			return
 		}
 		l.model.Set(entries)
@@ -96,6 +97,17 @@ func (l *Library) reload() {
 			l.msg.SetText("")
 		}
 	})
+}
+
+// Reset forgets the shown entries and any pending load, for logout: the
+// next user must not inherit this user's entries. UI goroutine only.
+func (l *Library) Reset() {
+	l.seq++
+	l.epoch++
+	l.selected = ""
+	l.model.Set(nil)
+	l.render()
+	l.msg.SetText("")
 }
 
 // ApplyEvent shows a progress change from another session if its version is
@@ -156,13 +168,16 @@ func (l *Library) save() {
 		return
 	}
 	_, status := l.status.GetCurrentOption()
-	id := l.selected
+	id, epoch := l.selected, l.epoch
 	showInfo(l.msg, "Saving...")
-	async(l.deps.Dispatch, func(ctx context.Context) (api.Entry, error) {
+	async(l.deps, func(ctx context.Context) (api.Entry, error) {
 		return l.deps.API.UpdateProgress(ctx, id, chapter, status)
 	}, func(e api.Entry, err error) {
+		if epoch != l.epoch {
+			return
+		}
 		if err != nil {
-			showError(l.msg, err)
+			l.deps.fail(l.msg, err)
 			return
 		}
 		l.model.Upsert(e)

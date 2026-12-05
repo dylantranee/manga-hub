@@ -72,7 +72,7 @@ func (v *Details) OnShow() {
 		m     api.Manga
 		cache string
 	}
-	async(v.deps.Dispatch, func(ctx context.Context) (result, error) {
+	async(v.deps, func(ctx context.Context) (result, error) {
 		m, cache, err := v.deps.API.Details(ctx, id)
 		return result{m, cache}, err
 	}, func(r result, err error) {
@@ -81,7 +81,7 @@ func (v *Details) OnShow() {
 		}
 		if err != nil {
 			v.body.SetText("")
-			showError(v.msg, err)
+			v.deps.fail(v.msg, err)
 			return
 		}
 		v.loaded = true
@@ -110,11 +110,11 @@ func (v *Details) add() {
 	}
 	id := v.id
 	showInfo(v.msg, "Adding...")
-	async(v.deps.Dispatch, func(ctx context.Context) (api.Entry, error) {
+	async(v.deps, func(ctx context.Context) (api.Entry, error) {
 		return v.deps.API.AddToLibrary(ctx, id, "")
 	}, func(e api.Entry, err error) {
 		if err != nil {
-			showError(v.msg, err)
+			v.deps.fail(v.msg, err)
 			return
 		}
 		showInfo(v.msg, fmt.Sprintf("Added to library as %s", e.Status))

@@ -8,6 +8,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"net/http"
 
 	"github.com/rivo/tview"
 
@@ -24,15 +25,31 @@ type Deps struct {
 	// Focus moves keyboard focus (app.SetFocus).
 	Focus func(tview.Primitive)
 	Log   *slog.Logger
+	// Guard recovers panics in backend-call goroutines.
+	Guard *tui.Guard
+	// Expired ends the session when an authenticated call gets 401; it runs
+	// on the UI goroutine.
+	Expired func()
 }
 
 // async runs call off the UI goroutine and then done on the UI goroutine.
 // The API client's timeout bounds call.
-func async[T any](d tui.Dispatcher, call func(context.Context) (T, error), done func(T, error)) {
-	go func() {
+func async[T any](d Deps, call func(context.Context) (T, error), done func(T, error)) {
+	d.Guard.Go(func() {
 		v, err := call(context.Background())
-		d.Dispatch(func() { done(v, err) })
-	}()
+		d.Dispatch.Dispatch(func() { done(v, err) })
+	})
+}
+
+// fail shows err in v, except that a 401 on an authenticated call ends the
+// session (expired or revoked token) through Expired.
+func (d Deps) fail(v *tview.TextView, err error) {
+	var apiErr *api.Error
+	if errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized && d.Expired != nil {
+		d.Expired()
+		return
+	}
+	showError(v, err)
 }
 
 // errorText turns an API error into a message for the user.

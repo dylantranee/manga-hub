@@ -66,14 +66,14 @@ func (b *Browser) search() {
 	b.seq++
 	seq := b.seq
 	showInfo(b.msg, "Searching...")
-	async(b.deps.Dispatch, func(ctx context.Context) ([]api.Manga, error) {
+	async(b.deps, func(ctx context.Context) ([]api.Manga, error) {
 		return b.deps.API.Search(ctx, q)
 	}, func(found []api.Manga, err error) {
 		if seq != b.seq {
 			return
 		}
 		if err != nil {
-			showError(b.msg, err)
+			b.deps.fail(b.msg, err)
 			return
 		}
 		b.manga = found

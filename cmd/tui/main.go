@@ -7,6 +7,9 @@ import (
 	"log/slog"
 	"os"
 	"path/filepath"
+	"runtime/debug"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/gdamore/tcell/v2"
@@ -25,16 +28,8 @@ const logPath = "var/tui.log"
 // requestTimeout bounds every HTTP call so a dead backend never hangs the UI.
 const requestTimeout = 5 * time.Second
 
-// shortcuts are the global keys shown in the footer. Discussion,
-// Notifications and Connection Status are registered by the partner's
-// screens; until then their keys say "not available yet".
-var shortcuts = []tui.Shortcut{
-	{Key: tcell.KeyF2, Label: "Browser", Screen: tui.ScreenBrowser},
-	{Key: tcell.KeyF3, Label: "Library", Screen: tui.ScreenLibrary},
-	{Key: tcell.KeyF4, Label: "Discussion", Screen: tui.ScreenDiscussion},
-	{Key: tcell.KeyF5, Label: "Notifications", Screen: tui.ScreenNotifications},
-	{Key: tcell.KeyF6, Label: "Status", Screen: tui.ScreenStatus},
-}
+// errInternal is returned after a recovered panic; details are in the log.
+var errInternal = errors.New("internal error; see " + logPath)
 
 func main() {
 	if err := run(); err != nil {
@@ -44,7 +39,7 @@ func main() {
 	}
 }
 
-func run() error {
+func run() (err error) {
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
 		return err
@@ -60,43 +55,107 @@ func run() error {
 	log := slog.New(slog.NewTextHandler(logFile, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	log.Info("tui starting", "backend_http", cfg.BackendHTTPURL(), "backend_tcp", cfg.BackendTCPAddr())
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
 	app := tview.NewApplication()
-	dispatch := tui.NewDispatcher(app)
+
+	// A panic on any TUI goroutine is logged with its stack and stops the
+	// app, so the terminal is restored instead of left in raw mode.
+	var panicked atomic.Bool
+	guard := &tui.Guard{OnPanic: func(v any, stack []byte) {
+		log.Error("panic", "value", fmt.Sprint(v), "stack", string(stack))
+		panicked.Store(true)
+		go app.Stop()
+	}}
+	// A panic in a tview handler on the UI goroutine: tview restores the
+	// terminal and re-panics out of app.Run.
+	defer func() {
+		if v := recover(); v != nil {
+			log.Error("panic", "value", fmt.Sprint(v), "stack", string(debug.Stack()))
+			err = errInternal
+		}
+	}()
+
+	dispatch := tui.NewGuardedDispatcher(app, guard)
 	session := tui.NewSession()
+	session.Guard = guard
 	client := api.New(cfg.BackendHTTPURL(), session, requestTimeout)
 	focus := func(p tview.Primitive) { app.SetFocus(p) }
 
-	shell := tui.NewShell(shortcuts, focus)
+	var shell *tui.Shell
+	var library *screens.Library
+
+	// endSession is the one way out of a login: the Logout key, an expired
+	// token on TCP (auth_error) and a 401 from the API all come here. UI
+	// goroutine only.
+	endSession := func(status string) {
+		session.Logout() // fires OnLogout: stops the sync client
+		library.Reset()
+		_ = shell.Show(tui.ScreenLogin)
+		shell.SetStatus(status)
+	}
+
+	shell = tui.NewShell([]tui.Shortcut{
+		{Key: tcell.KeyF2, Label: "Browser", Screen: tui.ScreenBrowser},
+		{Key: tcell.KeyF3, Label: "Library", Screen: tui.ScreenLibrary},
+		{Key: tcell.KeyF4, Label: "Discussion", Screen: tui.ScreenDiscussion},
+		{Key: tcell.KeyF5, Label: "Notifications", Screen: tui.ScreenNotifications},
+		{Key: tcell.KeyF6, Label: "Status", Screen: tui.ScreenStatus},
+		{Key: tcell.KeyF10, Label: "Logout", Action: func() { endSession("Logged out") }},
+	}, focus)
 	shell.Allowed = session.LoggedIn
 
-	deps := screens.Deps{API: client, Session: session, Dispatch: dispatch, Nav: shell, Focus: focus, Log: log}
+	deps := screens.Deps{
+		API: client, Session: session, Dispatch: dispatch, Nav: shell, Focus: focus, Log: log, Guard: guard,
+		Expired: func() { endSession("Session expired, log in again") },
+	}
 	details := screens.NewDetails(deps)
-	library := screens.NewLibrary(deps)
+	library = screens.NewLibrary(deps)
 
+	// TCP progress sync follows the login: started by OnLogin, stopped by
+	// OnLogout. Hooks run one at a time, so stopSync needs no other lock.
+	var syncMu sync.Mutex
+	var stopSync context.CancelFunc
+	session.OnLogin(func(ev tui.LoginEvent) {
+		ctx, cancel := context.WithCancel(context.Background())
+		syncMu.Lock()
+		stopSync = cancel
+		syncMu.Unlock()
+		startSync(ctx, cfg.BackendTCPAddr(), ev, session, dispatch, guard, library, endSession, log)
+	})
+	session.OnLogout(func() {
+		syncMu.Lock()
+		defer syncMu.Unlock()
+		if stopSync != nil {
+			stopSync()
+			stopSync = nil
+		}
+	})
 	session.WatchSync(func(st syncclient.State) {
 		log.Info("tcp sync state", "status", st.Status.String(), "session_id", st.SessionID, "err", st.Err)
 	})
 
-	var stopSync context.CancelFunc
-	onLogin := func(s api.Session) {
-		session.SetLogin(s.Token, tui.User{ID: s.User.ID, Username: s.User.Username, IsAdmin: s.User.IsAdmin})
-		if stopSync != nil {
-			stopSync() // a new login replaces the previous connection
-		}
-		var syncCtx context.Context
-		syncCtx, stopSync = context.WithCancel(ctx)
-		startSync(syncCtx, cfg.BackendTCPAddr(), s.Token, session, dispatch, library, log)
-	}
+	own := []tui.Screen{screens.NewLogin(deps), screens.NewBrowser(deps, details), details, library}
 
-	for _, sc := range []tui.Screen{
-		screens.NewLogin(deps, onLogin),
-		screens.NewBrowser(deps, details),
-		details,
-		library,
-	} {
+	// ---- Partner screens (Khoi Nguyen): register Discussion, Notifications and Connection Status here. ----
+	// Contract-approved exception to ownership (docs/CONTRACTS.md, TUI): Khoi
+	// edits only this block, in his own PR. A partner screen is built from
+	// these values and nothing else:
+	//
+	//	dispatch tui.Dispatcher - every widget update from a network goroutine goes through Dispatch
+	//	session  *tui.Session   - Token(), User(); OnLogin/OnLogout to start and stop the UDP and
+	//	                          WebSocket clients; SyncState()/WatchSync for the TCP state
+	//	shell    *tui.Shell     - Show(name) to navigate (tui.Navigator), SetStatus(msg) for the status line
+	//	cfg      config.Config  - cfg.BackendUDPAddr(), cfg.BackendWSURL()
+	//	log      *slog.Logger   - writes to var/tui.log; never print to the terminal
+	//	guard    *tui.Guard     - guard.Go(f) for every goroutine the screen starts
+	//
+	// Register under tui.ScreenDiscussion (F4), tui.ScreenNotifications (F5)
+	// and tui.ScreenStatus (F6), for example:
+	//
+	//	partner = append(partner, discussiontui.New(dispatch, session, shell, cfg, log, guard))
+	var partner []tui.Screen
+	// ---- End of partner screens. ----
+
+	for _, sc := range append(own, partner...) {
 		if err := shell.Register(sc); err != nil {
 			return err
 		}
@@ -106,25 +165,44 @@ func run() error {
 	if err := shell.Show(tui.ScreenLogin); err != nil {
 		return err
 	}
-	err = app.Run()
-	cancel()
-	log.Info("tui stopped", "err", err)
-	return err
+	runErr := app.Run()
+	session.Logout()
+	log.Info("tui stopped", "err", runErr)
+	if panicked.Load() {
+		return errInternal
+	}
+	return runErr
 }
 
-// startSync runs the TCP progress-sync client until ctx is cancelled. State
-// goes to the session (for X-Session-ID and the Connection Status screen);
-// events go to the Library screen on the UI goroutine.
-func startSync(ctx context.Context, addr, token string, session *tui.Session, d tui.Dispatcher, library *screens.Library, log *slog.Logger) {
-	c := syncclient.New(addr, token)
-	c.OnState = session.SetSyncState
+// startSync runs the TCP progress-sync client for one login until ctx is
+// cancelled. State goes to the session tagged with the login's generation;
+// events go to the Library screen on the UI goroutine. An auth_error (for
+// example an expired token) ends the session.
+func startSync(ctx context.Context, addr string, login tui.LoginEvent, session *tui.Session,
+	d tui.Dispatcher, guard *tui.Guard, library *screens.Library, endSession func(string), log *slog.Logger) {
+	current := func() bool { return session.Generation() == login.Gen }
+	c := syncclient.New(addr, login.Token)
+	c.OnState = func(st syncclient.State) {
+		session.SetSyncState(login.Gen, st)
+		if st.Status == syncclient.AuthFailed {
+			d.Dispatch(func() {
+				if current() {
+					endSession("Session expired, log in again")
+				}
+			})
+		}
+	}
 	c.OnEvent = func(ev syncclient.Event) {
 		log.Info("progress event", "manga_id", ev.MangaID, "chapter", ev.Chapter, "version", ev.Version)
-		d.Dispatch(func() { library.ApplyEvent(ev) })
+		d.Dispatch(func() {
+			if current() {
+				library.ApplyEvent(ev)
+			}
+		})
 	}
-	go func() {
-		if err := c.Run(ctx); err != nil && !errors.Is(err, context.Canceled) {
+	guard.Go(func() {
+		if err := c.Run(ctx); err != nil {
 			log.Warn("tcp sync stopped", "err", err)
 		}
-	}()
+	})
 }

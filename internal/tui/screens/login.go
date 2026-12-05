@@ -9,23 +9,22 @@ import (
 	"github.com/dylantranee/manga-hub/internal/tui/api"
 )
 
-// Login registers accounts and logs in. On success it calls onLogin and
-// opens the Browser; on failure it shows the server's message and stays.
+// Login registers accounts and logs in. On success it records the login in
+// the Session (which fires the OnLogin hooks) and opens the Browser; on
+// failure it shows the server's message and stays.
 type Login struct {
-	deps    Deps
-	onLogin func(api.Session)
-	root    *tview.Flex
-	form    *tview.Form
-	user    *tview.InputField
-	pass    *tview.InputField
-	msg     *tview.TextView
-	busy    bool
+	deps Deps
+	root *tview.Flex
+	form *tview.Form
+	user *tview.InputField
+	pass *tview.InputField
+	msg  *tview.TextView
+	busy bool
 }
 
-// NewLogin builds the Login screen. onLogin runs on the UI goroutine after a
-// successful login, before the Browser is shown.
-func NewLogin(d Deps, onLogin func(api.Session)) *Login {
-	l := &Login{deps: d, onLogin: onLogin, msg: message()}
+// NewLogin builds the Login screen.
+func NewLogin(d Deps) *Login {
+	l := &Login{deps: d, msg: message()}
 	l.user = tview.NewInputField().SetLabel("Username ").SetFieldWidth(32)
 	l.pass = tview.NewInputField().SetLabel("Password ").SetFieldWidth(32).SetMaskCharacter('*')
 	l.form = tview.NewForm().
@@ -56,7 +55,7 @@ func (l *Login) login() {
 	l.busy = true
 	username, password := l.user.GetText(), l.pass.GetText()
 	showInfo(l.msg, "Logging in...")
-	async(l.deps.Dispatch, func(ctx context.Context) (api.Session, error) {
+	async(l.deps, func(ctx context.Context) (api.Session, error) {
 		return l.deps.API.Login(ctx, username, password)
 	}, func(s api.Session, err error) {
 		l.busy = false
@@ -68,7 +67,7 @@ func (l *Login) login() {
 		l.deps.Log.Info("logged in", "user_id", s.User.ID)
 		l.pass.SetText("")
 		l.msg.SetText("")
-		l.onLogin(s)
+		l.deps.Session.Login(s.Token, tui.User{ID: s.User.ID, Username: s.User.Username, IsAdmin: s.User.IsAdmin})
 		_ = l.deps.Nav.Show(tui.ScreenBrowser)
 	})
 }
@@ -80,7 +79,7 @@ func (l *Login) register() {
 	l.busy = true
 	username, password := l.user.GetText(), l.pass.GetText()
 	showInfo(l.msg, "Creating account...")
-	async(l.deps.Dispatch, func(ctx context.Context) (api.User, error) {
+	async(l.deps, func(ctx context.Context) (api.User, error) {
 		return l.deps.API.Register(ctx, username, password)
 	}, func(u api.User, err error) {
 		l.busy = false
