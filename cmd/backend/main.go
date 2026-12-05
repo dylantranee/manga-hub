@@ -1,11 +1,98 @@
 package main
 
 import (
+	"context"
+	"errors"
 	"fmt"
+	"log/slog"
+	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/credentials/insecure"
+
+	catalogapp "github.com/dylantranee/manga-hub/internal/catalog/app"
+	cataloginfra "github.com/dylantranee/manga-hub/internal/catalog/infra"
+	identityinfra "github.com/dylantranee/manga-hub/internal/identity/infra"
+	notificationtransport "github.com/dylantranee/manga-hub/internal/notification/transport"
+	"github.com/dylantranee/manga-hub/internal/platform/config"
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "backend: not implemented yet")
-	os.Exit(1)
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if err := run(log); err != nil {
+		log.Error("backend stopped", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(log *slog.Logger) error {
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	if cfg.JWTSecret == "" {
+		return errors.New("JWT_SECRET is required")
+	}
+
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	// grpc.NewClient connects lazily: the backend starts even if the catalog
+	// is down, and catalog calls then fail fast with 503.
+	conn, err := grpc.NewClient(cfg.CatalogGRPCTarget, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	if err != nil {
+		return fmt.Errorf("catalog client: %w", err)
+	}
+	defer conn.Close()
+	catalog := cataloginfra.NewCatalogClient(conn, cfg.GRPCTimeout)
+
+	tokens := identityinfra.NewTokenService([]byte(cfg.JWTSecret), cfg.JWTTTL)
+	udp := notificationtransport.NewUDPServer(cfg.UDPAddr, tokens, log.With("component", "udp"))
+
+	gin.SetMode(gin.ReleaseMode)
+	srv := &http.Server{
+		Addr: cfg.HTTPAddr,
+		Handler: newRouter(routerDeps{
+			Verifier: tokens,
+			Release:  catalogapp.NewReleaseChapters(catalog, udp, log),
+			Log:      log,
+		}),
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	errc := make(chan error, 2)
+	go func() { errc <- udp.Run(ctx) }()
+	go func() {
+		log.Info("http listening", "addr", cfg.HTTPAddr)
+		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
+			errc <- fmt.Errorf("http: %w", err)
+		}
+	}()
+
+	select {
+	case <-ctx.Done():
+	case err := <-errc:
+		if err != nil {
+			stop()
+			shutdown(srv, log)
+			return err
+		}
+		<-ctx.Done()
+	}
+	log.Info("shutting down")
+	shutdown(srv, log)
+	return nil
+}
+
+func shutdown(srv *http.Server, log *slog.Logger) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := srv.Shutdown(ctx); err != nil {
+		log.Warn("http shutdown", "err", err)
+	}
 }

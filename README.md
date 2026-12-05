@@ -8,11 +8,11 @@ Team: Van Tran (@dylantranee), Khoi Nguyen (@enemkayy).
 
 ## Prerequisites
 
-- Go 1.25 or later
+- Go 1.26 or later (grpc-go requires it)
 - A C toolchain for CGO (required by `mattn/go-sqlite3`)
   - macOS: Xcode Command Line Tools (`xcode-select --install`)
   - Windows: MSYS2 with the MinGW-w64 GCC toolchain, `gcc` on `PATH`, and `CGO_ENABLED=1`
-- `protoc` with `protoc-gen-go` and `protoc-gen-go-grpc` (only needed to regenerate stubs)
+- `protoc` with `protoc-gen-go` and `protoc-gen-go-grpc`, only to regenerate the committed stubs (`go generate ./proto/...`)
 - Redis 7+ (optional, for the F07 cache)
 
 ## Configuration

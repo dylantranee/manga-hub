@@ -2,7 +2,7 @@
 
 The shared reference for everything that crosses a process or ownership boundary. If you need to change something here, change this file in the same PR and say so in the PR description.
 
-Status: **draft**. The Go interface signatures in the last section are finalized in the contracts PR (06 Dec); the wire formats below are stable.
+Status: **stable**. Wire formats and the Go integration points below are fixed; placeholders ship in the code so everything builds and runs before partner code lands.
 
 ## Configuration
 
@@ -55,11 +55,27 @@ Errors use one envelope and these statuses:
 | 400 | invalid input |
 | 401 | missing or invalid token |
 | 403 | authenticated but not allowed (for example non-admin release) |
-| 404 | unknown manga or library entry |
+| 404 | unknown manga, library entry or route |
 | 409 | username taken, manga already in library |
+| 500 | unexpected server error (code `internal`) |
+| 501 | feature placeholder not yet implemented |
 | 503 | catalog unavailable or deadline exceeded |
 
 Library status values: `plan-to-read`, `reading`, `completed`.
+
+Request bodies must be exactly one JSON object; trailing data is a 400.
+
+Admin release:
+
+```
+POST /api/admin/manga/one-piece/release
+Authorization: Bearer <admin jwt>
+{"total_chapters": 1101}
+
+200 {"manga": {"id":"one-piece","title":"One Piece","author":"...","genres":["..."],"status":"...","total_chapters":1101,"description":"..."}}
+```
+
+`total_chapters` must be a positive integer no larger than 2147483647, the proto `int32` range (400 `invalid_chapter`); the catalog rejects a count not greater than the current one (400 `invalid_argument`). Order: verify token, check admin (403), validate body, gRPC `UpdateChapters`, then `ChapterNotifier`. A notifier failure is logged and does not fail the release.
 
 ## TCP progress sync (`TCP_ADDR`)
 
@@ -145,12 +161,13 @@ The backend sets a `GRPC_TIMEOUT` deadline on every call and maps statuses:
 | `InvalidArgument` | 400 |
 | `Unavailable`, `DeadlineExceeded` | 503 |
 
-## Integration points for partner code (draft, finalized 06 Dec)
+## Integration points for partner code
 
-Placeholder implementations ship with the contracts PR so the app runs before the partner's code lands; partner PRs replace them.
+Placeholder implementations ship in the code so the app runs before the partner's code lands. Partner PRs replace the placeholder bodies and keep the signatures; a signature change goes through this file.
+
+Release event and port (`internal/catalog/domain`):
 
 ```go
-// internal/catalog/domain: event and port, consumed by the backend release use case.
 type ChapterReleased struct {
     MangaID       string
     Title         string
@@ -160,21 +177,50 @@ type ChapterReleased struct {
 type ChapterNotifier interface {
     NotifyChapterReleased(ctx context.Context, ev ChapterReleased) error
 }
-// Implemented by internal/notification (UDP). Called only after UpdateChapters succeeds.
 ```
 
-```go
-// internal/discussion/transport: mounted by cmd/backend behind the shared JWT middleware.
-func RegisterRoutes(r gin.IRoutes, requireUser gin.HandlerFunc)
-```
+Token verification (`internal/identity/domain`), shared by HTTP, TCP and UDP:
 
 ```go
-// internal/tui: every screen implements this and is registered with the shell.
-type Screen interface {
-    Name() string
-    Root() tview.Primitive
-    OnShow()
+type Claims struct {
+    UserID   string
+    Username string
+    IsAdmin  bool
+}
+
+type TokenVerifier interface {
+    Verify(token string) (Claims, error) // any failure: ErrInvalidToken
 }
 ```
 
-Network goroutines must never touch tview widgets directly. They hand changes to the UI goroutine with `app.QueueUpdateDraw(func() { ... })`.
+UDP notifications (`internal/notification/transport`, placeholder `udp_server.go`). `cmd/backend` constructs it, runs `Run` in its own goroutine and passes the server as the release use case's `ChapterNotifier`:
+
+```go
+func NewUDPServer(addr string, verifier identitydomain.TokenVerifier, log *slog.Logger) *UDPServer
+func (s *UDPServer) Run(ctx context.Context) error // blocks until ctx is cancelled; error only if it cannot start
+func (s *UDPServer) NotifyChapterReleased(ctx context.Context, ev catalogdomain.ChapterReleased) error
+```
+
+WebSocket discussion (`internal/discussion/transport`, placeholder `routes.go` answers 501). `cmd/backend` mounts it behind the shared JWT middleware, so an unauthenticated handshake gets 401 before the handler runs. Inside the handler, get the user with `identitytransport.ClaimsFrom(c)`:
+
+```go
+func RegisterRoutes(r gin.IRoutes, requireUser gin.HandlerFunc)
+```
+
+HTTP helpers (`internal/platform/httpx`): `Error(c, status, code, message)` writes the error envelope; `DecodeJSON(c, &v)` decodes one JSON object and rejects trailing data.
+
+TUI (`internal/tui`): every screen implements `Screen` and is registered with the shell.
+
+```go
+type Screen interface {
+    Name() string
+    Root() tview.Primitive
+    OnShow() // runs on the UI goroutine each time the screen is shown
+}
+
+type Dispatcher interface {
+    Dispatch(f func()) // never blocks; f runs on the UI goroutine, in call order, then redraws
+}
+```
+
+Network goroutines must never touch tview widgets directly: they call `Dispatch(func() { ... })`. Do not call `app.QueueUpdateDraw` yourself: it blocks until the UI loop runs `f`, so calling it from the UI goroutine (key handlers, `OnShow`) deadlocks.

@@ -1,0 +1,53 @@
+syntax = "proto3";
+
+package mangahub.catalog.v1;
+
+option go_package = "github.com/dylantranee/manga-hub/proto/catalog/v1;catalogv1";
+
+// CatalogService is the separate Manga Catalog Service (cmd/catalog).
+// The backend calls it with a GRPC_TIMEOUT deadline on every RPC.
+service CatalogService {
+  // SearchManga matches query against title and author.
+  rpc SearchManga(SearchMangaRequest) returns (SearchMangaResponse);
+  // GetManga returns one record, or NOT_FOUND.
+  rpc GetManga(GetMangaRequest) returns (GetMangaResponse);
+  // UpdateChapters records a chapter release. total_chapters must be greater
+  // than the current count, otherwise INVALID_ARGUMENT; unknown id is NOT_FOUND.
+  rpc UpdateChapters(UpdateChaptersRequest) returns (UpdateChaptersResponse);
+}
+
+message Manga {
+  string id = 1;
+  string title = 2;
+  string author = 3;
+  repeated string genres = 4;
+  string status = 5;
+  int32 total_chapters = 6;
+  string description = 7;
+}
+
+message SearchMangaRequest {
+  string query = 1;
+  int32 limit = 2;
+}
+
+message SearchMangaResponse {
+  repeated Manga manga = 1;
+}
+
+message GetMangaRequest {
+  string id = 1;
+}
+
+message GetMangaResponse {
+  Manga manga = 1;
+}
+
+message UpdateChaptersRequest {
+  string id = 1;
+  int32 total_chapters = 2;
+}
+
+message UpdateChaptersResponse {
+  Manga manga = 1;
+}
