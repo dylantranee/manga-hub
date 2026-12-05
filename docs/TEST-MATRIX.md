@@ -18,14 +18,15 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 
 | ID | Check | Expected | Evidence | Demo |
 |---|---|---|---|---|
-| F01-1 | Register a new account from the TUI, then log in | 201, then 200 with JWT; TUI opens Manga Browser | planned: router + TUI | yes |
-| F01-2 | Log in with a wrong password | 401 envelope; TUI shows the error, stays on Login | planned: router | yes |
-| F01-3 | Register an existing username | 409 | planned: router | |
-| F01-4 | Register with empty username or too-short password | 400 | planned: router | |
-| F01-5 | Inspect `users` row after registering | `password_hash` is a bcrypt hash, never the plain password | planned: identity repo | |
+| F01-1 | Register a new account from the TUI, then log in | 201, then 200 with JWT; TUI opens Manga Browser | `TestRegisterCreatesAccount`, `TestRegisterThenLoginReturnsUsableToken` (cmd/backend); planned: TUI | yes |
+| F01-2 | Log in with a wrong password | 401 envelope; TUI shows the error, stays on Login | `TestLoginRejectsWrongPasswordAndUnknownUserAlike`, `TestLoginRejectsPasswordOverBcryptLimit` (cmd/backend); planned: TUI | yes |
+| F01-3 | Register an existing username | 409 | `TestRegisterRejectsDuplicateUsername`, `TestUsernamesAreCaseInsensitive` (cmd/backend), `TestCreateRejectsDuplicateUsername`, `TestConcurrentCreateOfSameUsernameSucceedsOnce` (identity/infra) | |
+| F01-4 | Register with empty username or too-short password | 400 | `TestRegisterRejectsInvalidInput`, `TestLoginRejectsInvalidBody`, `TestAuthRejectsBodyOverOneMiB` (cmd/backend) | |
+| F01-5 | Inspect `users` row after registering | `password_hash` is a bcrypt hash, never the plain password | `TestRegisteredPasswordIsStoredAsBcryptHash` (identity/infra) | |
 | F01-6 | Protected call with no token, malformed token, expired token, wrong-key token, `alg:none` | 401 envelope | `TestReleaseRejectsMissingOrBadToken`, `TestVerifyRejectsBadTokens` | |
 | F01-7 | User B lists or updates library with own token after user A added entries; also try sending A's user ID in the body | B sees only B's entries; client-supplied user ID ignored | planned: router | |
-| F01-8 | Restart the backend, log in again | Account and library still present | planned: manual restart | yes |
+| F01-8 | Restart the backend, log in again | Account and library still present | `TestUsersPersistAcrossReopen` (identity/infra); planned: manual restart | yes |
+| F01-9 | Seeded admin from `ADMIN_USERNAME`/`ADMIN_PASSWORD` can log in and release; existing accounts never overwritten or promoted | Admin login 200 with `is_admin`, release 200; reseeding keeps the first password; a regular account with that name stays non-admin | `TestSeededAdminCanLogInAndRelease`, `TestAdminSeedNeverOverwritesExistingUser` (cmd/backend) | |
 
 ## F02 Manga discovery (HTTP → gRPC)
 

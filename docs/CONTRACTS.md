@@ -22,7 +22,7 @@ All addresses come from environment variables (see `.env.example`). Never hardco
 | `BACKEND_DB_PATH` | `./var/backend.db` | backend (`users`, `user_library`) |
 | `CATALOG_DB_PATH` | `./var/catalog.db` | catalog (`manga`) |
 | `SEED_PATH` | `./data/seed.json` | catalog, imported only when `manga` is empty |
-| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | `admin`, none | backend; seeds the admin account at startup if it does not exist (skipped with a warning when the password is empty) |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | `admin`, none | backend; seeds the admin account at startup if no account has that username (case-insensitive) and never changes an existing one. Skipped with a warning when the password is empty or the username belongs to a non-admin account. A username or password that breaks the register rules stops the backend at startup |
 
 The TUI reads the backend host and the same port variables.
 
@@ -77,7 +77,7 @@ A user object is `{"id":"u_...","username":"alice","is_admin":false}`. A manga o
 
 | Request | Success | Errors |
 |---|---|---|
-| `POST /api/auth/register` `{"username":"alice","password":"secret123"}` | 201 `{"user":{...}}` | 400 `invalid_input` (username empty after trimming or longer than 32 characters, password shorter than 8), 409 `username_taken` |
+| `POST /api/auth/register` `{"username":"alice","password":"secret123"}` | 201 `{"user":{...}}`; the username is stored as typed but compared case-insensitively, so `Alice` and `alice` are the same account for register and login | 400 `invalid_input` (username empty after trimming or longer than 32 characters, password shorter than 8 characters or longer than 72 bytes, the bcrypt limit), 409 `username_taken` |
 | `POST /api/auth/login` `{"username","password"}` | 200 `{"token":"<jwt>","user":{...}}` | 400 `invalid_input`, 401 `invalid_credentials` (same response for an unknown user and a wrong password) |
 | `GET /api/manga?q=one&limit=20` | 200 `{"manga":[...]}`, `[]` when nothing matches | 503 `catalog_unavailable` |
 | `GET /api/manga/:id` | 200 `{"manga":{...}}`, header `X-Cache: HIT` or `MISS` | 404 `manga_not_found`, 503 `catalog_unavailable` |
@@ -85,7 +85,7 @@ A user object is `{"id":"u_...","username":"alice","is_admin":false}`. A manga o
 | `POST /api/library` `{"manga_id":"one-piece","status":"reading"}` (`status` optional, default `plan-to-read`) | 201 `{"entry":{...}}` with `current_chapter` 0 and `version` 1 | 400 `invalid_status`, 404 `manga_not_found`, 409 `already_in_library`, 503 `catalog_unavailable` |
 | `PUT /api/library/:mangaId/progress` `{"current_chapter":25,"status":"reading"}`, optional header `X-Session-ID` | 200 `{"entry":{...}}`, `version` increased by 1 | 400 `invalid_chapter` (outside 0..`total_chapters`) or `invalid_status`, 404 `entry_not_found` (not in library), 503 `catalog_unavailable` |
 
-A body that is not exactly one JSON object is 400 `invalid_body`. The user is always the token's subject; a `user_id` in a body is ignored.
+A body that is not exactly one JSON object, or is larger than 1 MiB, is 400 `invalid_body`. The user is always the token's subject; a `user_id` in a body is ignored.
 
 Request bodies must be exactly one JSON object; trailing data is a 400.
 
@@ -252,7 +252,7 @@ type ProgressPublisher interface {
 
 SQLite (`internal/platform/sqlite`): `Open(path)` creates the parent directory and enforces foreign keys. Each context creates its own tables from its `infra` package; `cmd/backend` creates identity's `users` before library's `user_library`, which references it.
 
-HTTP helpers (`internal/platform/httpx`): `Error(c, status, code, message)` writes the error envelope; `DecodeJSON(c, &v)` decodes one JSON object and rejects trailing data.
+HTTP helpers (`internal/platform/httpx`): `Error(c, status, code, message)` writes the error envelope; `DecodeJSON(c, &v)` decodes one JSON object and rejects trailing data and bodies over 1 MiB.
 
 TUI (`internal/tui`): every screen implements `Screen` and is registered with the shell.
 

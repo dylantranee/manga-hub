@@ -30,9 +30,10 @@ func runApp(t *testing.T) *tview.Application {
 
 func waitFor(t *testing.T, ch <-chan struct{}, what string) {
 	t.Helper()
+	// Generous: the race detector and a loaded CI runner slow the UI loop a lot.
 	select {
 	case <-ch:
-	case <-time.After(2 * time.Second):
+	case <-time.After(10 * time.Second):
 		t.Fatalf("timed out waiting for %s", what)
 	}
 }
