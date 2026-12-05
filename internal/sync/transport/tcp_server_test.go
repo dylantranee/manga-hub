@@ -269,6 +269,98 @@ func TestTCPPublishSkipsOriginSession(t *testing.T) {
 	a.expectNothing(300 * time.Millisecond)
 }
 
+// F03-11
+func TestTCPDisconnectedSessionDoesNotStopDelivery(t *testing.T) {
+	srv := startServer(t)
+	a, _ := login(t, srv, "u_1")
+	b, _ := login(t, srv, "u_1")
+	gone, _ := login(t, srv, "u_1")
+
+	gone.conn.Close()
+	publish(t, srv, onePieceEvent("u_1", ""))
+
+	if got := a.readLine(); got != onePiece25 {
+		t.Fatalf("session A got %s, want %s", got, onePiece25)
+	}
+	if got := b.readLine(); got != onePiece25 {
+		t.Fatalf("session B got %s, want %s", got, onePiece25)
+	}
+
+	// Publish again after the server has had time to notice the disconnect.
+	time.Sleep(100 * time.Millisecond)
+	publish(t, srv, onePieceEvent("u_1", ""))
+	if got := a.readLine(); got != onePiece25 {
+		t.Fatalf("session A second event = %s", got)
+	}
+
+	late, _ := login(t, srv, "u_1")
+	publish(t, srv, onePieceEvent("u_1", ""))
+	if got := late.readLine(); got != onePiece25 {
+		t.Fatalf("new session got %s, want %s", got, onePiece25)
+	}
+}
+
+func TestTCPSlowSessionDoesNotBlockPublishOrOthers(t *testing.T) {
+	srv := startServer(t, func(s *transport.TCPServer) { s.WriteTimeout = 200 * time.Millisecond })
+	fast, fastID := login(t, srv, "u_1")
+	_, _ = login(t, srv, "u_1") // never reads after auth_ok
+
+	// Flood only the slow session (the fast one is the origin, so it is skipped)
+	// until its socket buffers and queue are full.
+	start := time.Now()
+	for i := 0; i < 20000; i++ {
+		publish(t, srv, onePieceEvent("u_1", fastID))
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("publishing took %v; a slow session blocked the publisher", elapsed)
+	}
+
+	publish(t, srv, onePieceEvent("u_1", ""))
+	if got := fast.readLine(); got != onePiece25 {
+		t.Fatalf("fast session got %s, want %s", got, onePiece25)
+	}
+}
+
+func TestTCPShutdownClosesSessionsAndReturns(t *testing.T) {
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := transport.NewTCPServer("127.0.0.1:0", newTokens(), log)
+	if err := srv.Listen(); err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() { done <- srv.Run(ctx) }()
+
+	authed, _ := login(t, srv, "u_1")
+	pending := dial(t, srv)
+
+	cancel()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("run: %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Run did not return after cancel")
+	}
+	authed.expectClosed(time.Second)
+	pending.expectClosed(time.Second)
+}
+
+func TestTCPRunFailsWhenAddressIsTaken(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer ln.Close()
+	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	srv := transport.NewTCPServer(ln.Addr().String(), newTokens(), log)
+
+	if err := srv.Run(context.Background()); err == nil {
+		t.Fatal("Run returned nil on a taken address")
+	}
+}
+
 func TestTCPBackToBackEventsArriveAsSeparateLines(t *testing.T) {
 	srv := startServer(t)
 	a, _ := login(t, srv, "u_1")
