@@ -4,6 +4,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"strings"
 	"testing"
 	"time"
@@ -117,5 +118,27 @@ func TestEnterOnALibraryRowOpensItsEditor(t *testing.T) {
 
 	if text := draw(t, lib.Root()); !strings.Contains(text, "Edit progress: One Piece") {
 		t.Errorf("editor not opened for the row; screen:\n%s", text)
+	}
+}
+
+func TestLibraryHeadersDoNotMoveWhenEntriesArrive(t *testing.T) {
+	empty := loadedLibrary(t, `[]`)
+	for _, status := range []string{"plan-to-read", "reading", "completed"} {
+		filled := loadedLibrary(t, `[{"manga_id":"one-piece","title":"One Piece","status":"`+status+`","current_chapter":5,"total_chapters":1200,"version":1}]`)
+		if filled != empty {
+			t.Errorf("headers move with a %s entry:\nempty:  %q\nfilled: %q", status, empty, filled)
+		}
+	}
+	if !regexp.MustCompile(`Status {2,}Chapter {2,}Total {2,}Version`).MatchString(empty) {
+		t.Errorf("headers need at least two spaces between them: %q", empty)
+	}
+}
+
+func TestEmptyLibraryMessageSaysHowToAddManga(t *testing.T) {
+	lib, _ := showLibrary(t, `[]`)
+
+	want := "Your library is empty. Press F2, open a manga, then press a to add it."
+	if text := draw(t, lib.Root()); !strings.Contains(text, want) {
+		t.Errorf("message %q not shown; screen:\n%s", want, text)
 	}
 }
