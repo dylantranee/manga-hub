@@ -107,7 +107,7 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 
 | ID | Check | Expected | Evidence | Demo |
 |---|---|---|---|---|
-| X-1 | Navigate every screen by keyboard | Login, Browser, Details, Library, Discussion, Notifications, Connection Status reachable with visible feedback | shell model: `TestShowSwitchesScreenAndRunsOnShowEachTime`, `TestShowUnknownScreenKeepsCurrent`, `TestRegisterRejectsDuplicateName`, `TestShortcutKeysNavigateOnlyWhenAllowed`, `TestActionShortcutRunsItsActionOnlyWhenAllowed` (tui); screens: manual | yes |
+| X-1 | Navigate every screen by keyboard | Login, Browser, Details, Library, Discussion, Notifications, Connection Status reachable with visible feedback | shell model: `TestShowSwitchesScreenAndRunsOnShowEachTime`, `TestShowUnknownScreenKeepsCurrent`, `TestRegisterRejectsDuplicateName`, `TestShortcutKeysNavigateOnlyWhenAllowed`, `TestActionShortcutRunsItsActionOnlyWhenAllowed` (tui); Library edit form drawn: `TestLibraryEditFormFieldsAreVisible` (tui/screens); screens: manual | yes |
 | X-2 | Network events update widgets only on the UI goroutine | No deadlock from the UI goroutine; order preserved | `TestDispatchFromUIGoroutineDoesNotDeadlock`, `TestDispatchFromNetworkGoroutineRunsOnUILoop`, `TestDispatchPreservesCallOrder`, `TestDispatchedPanicGoesToGuard` | |
 | X-3 | TUI log output | Goes to a file under `var/`, never the terminal | manual (`cmd/tui` logs to `var/tui.log`) | |
 | X-4 | Connection Status screen | Shows TCP, UDP and WebSocket state | TCP state source: `TestAuthRecordsSessionIDFromAuthOK`, `TestRejectedTokenStopsWithAuthFailed` (tui/syncclient), `TestWatchSyncReportsCurrentStateOnSubscribe`, `TestSyncStateFromReplacedLoginIsIgnored` (tui); screen: manual | yes |
