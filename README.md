@@ -29,6 +29,18 @@ go run ./cmd/backend   # Gin HTTP + WebSocket, TCP sync, UDP notifications
 go run ./cmd/tui       # terminal client (open a second one for multi-client demos)
 ```
 
+### Catalog
+
+`cmd/catalog` opens `CATALOG_DB_PATH` (default `./var/catalog.db`), creates the `manga` table, and imports `SEED_PATH` (default `./data/seed.json`) only when the table is empty. Every RPC is logged with its method, arguments, status and duration. Delete the database file to re-import the seed.
+
+### Refresh the seed
+
+`data/seed.json` is committed. To rebuild it from the public AniList API (popular manga with a known chapter count, sorted by `id`):
+
+```sh
+go run ./cmd/seed -out data/seed.json -count 50
+```
+
 ## Ports
 
 | Service | Default |

@@ -33,7 +33,7 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 |---|---|---|---|---|
 | F02-1 | Search by title from the TUI | Matching list; selectable with keyboard | planned: router + TUI | yes |
 | F02-2 | Select one record | Details show title, author, genres, status, total chapters, description | planned: TUI | yes |
-| F02-3 | Search with no matches | 200 with empty list; TUI shows "no results" | planned: router | yes |
+| F02-3 | Search with no matches | 200 with empty list; TUI shows "no results" | `TestServerSearchWithNoMatchReturnsEmptyList`; planned: router | yes |
 | F02-4 | `GET /api/manga/unknown-id` | 404 | planned: router | |
 | F02-5 | Backend reads catalog data only through gRPC | Backend has no catalog DB path or `manga` table | manual (code review) | |
 | F02-6 | Stop `cmd/catalog`, search again | 503 within `GRPC_TIMEOUT` (2s); TUI shows a controlled error, no hang | `TestClientEnforcesTimeoutOnSlowServer`, `TestClientReportsUnreachableServerAsUnavailable`; planned: manual | yes |
@@ -86,12 +86,12 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 | ID | Check | Expected | Evidence | Demo |
 |---|---|---|---|---|
 | F06-1 | `.proto` defines `SearchManga`, `GetManga`, `UpdateChapters`; stubs generated | Committed in `proto/catalog/v1` | manual (merged in #3) | |
-| F06-2 | Catalog runs as its own process with its own SQLite | `cmd/catalog` owns `manga`; backend owns none of it | manual | yes |
-| F06-3 | A TUI search produces a real gRPC call | Visible in catalog log | planned: manual | yes |
-| F06-4 | `GetManga` with an unknown ID | `NotFound` → 404 | `TestClientMapsStatusCodesToDomainErrors`; planned: server | yes |
-| F06-5 | `UpdateChapters` with a count not greater than current | `InvalidArgument` → 400 | `TestClientMapsStatusCodesToDomainErrors`; planned: server | |
+| F06-2 | Catalog runs as its own process with its own SQLite | `cmd/catalog` owns `manga`; backend owns none of it | manual (`go run ./cmd/catalog` opens `CATALOG_DB_PATH`) | yes |
+| F06-3 | A TUI search produces a real gRPC call | Visible in catalog log | planned: manual (`cmd/catalog` logs method, args, code and duration per RPC) | yes |
+| F06-4 | `GetManga` with an unknown ID | `NotFound` → 404 | `TestClientMapsStatusCodesToDomainErrors`, `TestServerGetMangaUnknownIDIsNotFound` | yes |
+| F06-5 | `UpdateChapters` with a count not greater than current | `InvalidArgument` → 400 | `TestClientMapsStatusCodesToDomainErrors`, `TestServerUpdateChaptersNotGreaterIsInvalidAndKeepsCount` | |
 | F06-6 | Every backend call carries a deadline | Slow or stopped catalog → `Unavailable` within `GRPC_TIMEOUT` | `TestClientEnforcesTimeoutOnSlowServer` | yes |
-| F06-7 | Seed import | At least 30 manga across at least 4 genres; imported only when the catalog is empty | planned: catalog repo | |
+| F06-7 | Seed import | At least 30 manga across at least 4 genres; imported only when the catalog is empty | `TestImportSeedFillsEmptyCatalog`, `TestImportSeedSkipsNonEmptyCatalog`, `TestCommittedSeedMeetsSpec` | |
 
 ## F07 Redis cache (optional)
 
