@@ -3,6 +3,8 @@ package infra_test
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
+	"os"
 	"path/filepath"
 	"testing"
 
@@ -65,5 +67,45 @@ func TestImportSeedSkipsNonEmptyCatalog(t *testing.T) {
 	m, err := repo.GetManga(ctx, "one-piece")
 	if err != nil || m.TotalChapters != 1101 {
 		t.Fatalf("one-piece total = %d, %v; want 1101 (update must survive)", m.TotalChapters, err)
+	}
+}
+
+// TestCommittedSeedMeetsSpec checks data/seed.json against F06-7: at least 30
+// manga across at least 4 genres, each with a known chapter count.
+func TestCommittedSeedMeetsSpec(t *testing.T) {
+	raw, err := os.ReadFile("../../../data/seed.json")
+	if err != nil {
+		t.Fatalf("read seed: %v", err)
+	}
+	var seed []infra.SeedManga
+	if err := json.Unmarshal(raw, &seed); err != nil {
+		t.Fatalf("parse seed: %v", err)
+	}
+	if len(seed) < 30 {
+		t.Errorf("seed has %d manga, want at least 30", len(seed))
+	}
+	ids := map[string]bool{}
+	genres := map[string]bool{}
+	for _, m := range seed {
+		if m.ID == "" || ids[m.ID] {
+			t.Errorf("id %q is empty or duplicated", m.ID)
+		}
+		ids[m.ID] = true
+		if m.TotalChapters <= 0 {
+			t.Errorf("%s: total_chapters = %d, want > 0", m.ID, m.TotalChapters)
+		}
+		for _, g := range m.Genres {
+			genres[g] = true
+		}
+	}
+	if len(genres) < 4 {
+		t.Errorf("seed has %d distinct genres, want at least 4", len(genres))
+	}
+
+	// The whole file must also import cleanly.
+	db := openCatalogDB(t)
+	n, err := infra.ImportSeed(context.Background(), db, "../../../data/seed.json")
+	if err != nil || n != len(seed) {
+		t.Fatalf("ImportSeed = %d, %v; want %d", n, err, len(seed))
 	}
 }
