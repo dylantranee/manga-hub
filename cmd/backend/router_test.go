@@ -397,9 +397,11 @@ func TestRegisterRejectsInvalidInput(t *testing.T) {
 		"missing username":    {`{"password":"secret123"}`, "invalid_input"},
 		"33-char username":    {`{"username":"abcdefghijabcdefghijabcdefghijabc","password":"secret123"}`, "invalid_input"},
 		"7-char password":     {`{"username":"alice","password":"secret1"}`, "invalid_input"},
-		"trailing data":       {`{"username":"alice","password":"secret123"} {}`, "invalid_body"},
-		"not json":            {`username=alice`, "invalid_body"},
-		"empty body":          {``, "invalid_body"},
+		// bcrypt only accepts up to 72 bytes.
+		"73-byte password": {`{"username":"alice","password":"` + strings.Repeat("p", 73) + `"}`, "invalid_input"},
+		"trailing data":    {`{"username":"alice","password":"secret123"} {}`, "invalid_body"},
+		"not json":         {`username=alice`, "invalid_body"},
+		"empty body":       {``, "invalid_body"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {

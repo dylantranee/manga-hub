@@ -47,7 +47,8 @@ func (a *Accounts) Login(ctx context.Context, username, password string) (string
 }
 
 // Register creates a non-admin account. The username is trimmed and must be
-// 1..32 characters; the password must be at least 8 characters.
+// 1..32 characters; the password must be at least 8 characters and at most
+// 72 bytes.
 // Errors: domain.ErrInvalidInput, domain.ErrUsernameTaken.
 func (a *Accounts) Register(ctx context.Context, username, password string) (domain.User, error) {
 	return a.create(ctx, username, password, false)
@@ -73,7 +74,8 @@ func (a *Accounts) EnsureAdmin(ctx context.Context, username, password string) e
 
 func (a *Accounts) create(ctx context.Context, username, password string, admin bool) (domain.User, error) {
 	username = strings.TrimSpace(username)
-	if n := utf8.RuneCountInString(username); n < 1 || n > 32 || utf8.RuneCountInString(password) < 8 {
+	// bcrypt hashes at most 72 bytes, so longer passwords are rejected.
+	if n := utf8.RuneCountInString(username); n < 1 || n > 32 || utf8.RuneCountInString(password) < 8 || len(password) > 72 {
 		return domain.User{}, domain.ErrInvalidInput
 	}
 	hash, err := a.hasher.Hash(password)

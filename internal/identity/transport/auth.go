@@ -38,7 +38,7 @@ func RegisterAuthRoutes(r gin.IRoutes, accounts *app.Accounts) {
 		u, err := accounts.Register(c.Request.Context(), in.Username, in.Password)
 		switch {
 		case errors.Is(err, domain.ErrInvalidInput):
-			httpx.Error(c, http.StatusBadRequest, "invalid_input", "username must be 1 to 32 characters and password at least 8")
+			httpx.Error(c, http.StatusBadRequest, "invalid_input", "username must be 1 to 32 characters; password at least 8 characters and at most 72 bytes")
 		case errors.Is(err, domain.ErrUsernameTaken):
 			httpx.Error(c, http.StatusConflict, "username_taken", "username is already taken")
 		case err != nil:
