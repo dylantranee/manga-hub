@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"golang.org/x/crypto/bcrypt"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
 
@@ -20,6 +21,7 @@ import (
 	identityinfra "github.com/dylantranee/manga-hub/internal/identity/infra"
 	notificationtransport "github.com/dylantranee/manga-hub/internal/notification/transport"
 	"github.com/dylantranee/manga-hub/internal/platform/config"
+	"github.com/dylantranee/manga-hub/internal/platform/sqlite"
 	synctransport "github.com/dylantranee/manga-hub/internal/sync/transport"
 )
 
@@ -52,7 +54,23 @@ func run(log *slog.Logger) error {
 	defer conn.Close()
 	catalog := cataloginfra.NewCatalogClient(conn, cfg.GRPCTimeout)
 
+	db, err := sqlite.Open(cfg.BackendDBPath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+
 	tokens := identityinfra.NewTokenService([]byte(cfg.JWTSecret), cfg.JWTTTL)
+	accounts, err := newAccounts(db, tokens, bcrypt.DefaultCost)
+	if err != nil {
+		return err
+	}
+	if cfg.AdminPassword == "" {
+		log.Warn("ADMIN_PASSWORD is empty; admin account not seeded")
+	} else if err := accounts.EnsureAdmin(ctx, cfg.AdminUsername, cfg.AdminPassword); err != nil {
+		return fmt.Errorf("seed admin %q: %w", cfg.AdminUsername, err)
+	}
+
 	udp := notificationtransport.NewUDPServer(cfg.UDPAddr, tokens, log.With("component", "udp"))
 	// tcp implements library/domain.ProgressPublisher; the library routes take it in a later step.
 	tcp := synctransport.NewTCPServer(cfg.TCPAddr, tokens, log.With("component", "tcp"))
@@ -62,6 +80,7 @@ func run(log *slog.Logger) error {
 		Addr: cfg.HTTPAddr,
 		Handler: newRouter(routerDeps{
 			Verifier: tokens,
+			Accounts: accounts,
 			Release:  catalogapp.NewReleaseChapters(catalog, udp, log),
 			Log:      log,
 		}),
