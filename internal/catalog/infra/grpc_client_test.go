@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"net"
+	"sync"
 	"testing"
 	"time"
 
@@ -25,6 +26,21 @@ type fakeServer struct {
 	manga *catalogv1.Manga
 	err   error
 	delay time.Duration
+
+	mu      sync.Mutex
+	lastReq proto.Message
+}
+
+func (f *fakeServer) record(req proto.Message) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.lastReq = req
+}
+
+func (f *fakeServer) last() proto.Message {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.lastReq
 }
 
 func (f *fakeServer) wait(ctx context.Context) error {
@@ -36,14 +52,16 @@ func (f *fakeServer) wait(ctx context.Context) error {
 	}
 }
 
-func (f *fakeServer) SearchManga(ctx context.Context, _ *catalogv1.SearchMangaRequest) (*catalogv1.SearchMangaResponse, error) {
+func (f *fakeServer) SearchManga(ctx context.Context, req *catalogv1.SearchMangaRequest) (*catalogv1.SearchMangaResponse, error) {
+	f.record(req)
 	if err := f.wait(ctx); err != nil {
 		return nil, err
 	}
 	return &catalogv1.SearchMangaResponse{Manga: []*catalogv1.Manga{f.manga}}, nil
 }
 
-func (f *fakeServer) GetManga(ctx context.Context, _ *catalogv1.GetMangaRequest) (*catalogv1.GetMangaResponse, error) {
+func (f *fakeServer) GetManga(ctx context.Context, req *catalogv1.GetMangaRequest) (*catalogv1.GetMangaResponse, error) {
+	f.record(req)
 	if err := f.wait(ctx); err != nil {
 		return nil, err
 	}
@@ -51,6 +69,7 @@ func (f *fakeServer) GetManga(ctx context.Context, _ *catalogv1.GetMangaRequest)
 }
 
 func (f *fakeServer) UpdateChapters(ctx context.Context, req *catalogv1.UpdateChaptersRequest) (*catalogv1.UpdateChaptersResponse, error) {
+	f.record(req)
 	if err := f.wait(ctx); err != nil {
 		return nil, err
 	}
@@ -85,8 +104,15 @@ var onePiece = &catalogv1.Manga{
 }
 
 func TestClientMapsMangaFromAllRPCs(t *testing.T) {
-	c := newClient(t, &fakeServer{manga: onePiece}, time.Second)
+	srv := &fakeServer{manga: onePiece}
+	c := newClient(t, srv, time.Second)
 	ctx := context.Background()
+	sent := func(want proto.Message) {
+		t.Helper()
+		if !proto.Equal(srv.last(), want) {
+			t.Fatalf("server got %v, want %v", srv.last(), want)
+		}
+	}
 	want := domain.Manga{
 		ID: "one-piece", Title: "One Piece", Author: "Eiichiro Oda",
 		Genres: []string{"Action", "Adventure"}, Status: "RELEASING",
@@ -97,16 +123,19 @@ func TestClientMapsMangaFromAllRPCs(t *testing.T) {
 	if err != nil || !equal(got, want) {
 		t.Fatalf("GetManga = %+v, %v; want %+v", got, err, want)
 	}
+	sent(&catalogv1.GetMangaRequest{Id: "one-piece"})
 
 	list, err := c.SearchManga(ctx, "piece", 10)
 	if err != nil || len(list) != 1 || !equal(list[0], want) {
 		t.Fatalf("SearchManga = %+v, %v", list, err)
 	}
+	sent(&catalogv1.SearchMangaRequest{Query: "piece", Limit: 10})
 
 	updated, err := c.UpdateChapters(ctx, "one-piece", 1101)
 	if err != nil || updated.TotalChapters != 1101 {
 		t.Fatalf("UpdateChapters = %+v, %v; want total 1101", updated, err)
 	}
+	sent(&catalogv1.UpdateChaptersRequest{Id: "one-piece", TotalChapters: 1101})
 }
 
 func equal(a, b domain.Manga) bool {
@@ -165,16 +194,21 @@ func TestClientInternalErrorIsNotADomainError(t *testing.T) {
 
 func TestClientEnforcesTimeoutOnSlowServer(t *testing.T) {
 	c := newClient(t, &fakeServer{manga: onePiece, delay: 2 * time.Second}, 100*time.Millisecond)
-
-	start := time.Now()
-	_, err := c.GetManga(context.Background(), "one-piece")
-	elapsed := time.Since(start)
-
-	if !errors.Is(err, domain.ErrUnavailable) {
-		t.Fatalf("err = %v, want ErrUnavailable", err)
+	ctx := context.Background()
+	calls := map[string]func() error{
+		"GetManga":       func() error { _, err := c.GetManga(ctx, "one-piece"); return err },
+		"SearchManga":    func() error { _, err := c.SearchManga(ctx, "piece", 10); return err },
+		"UpdateChapters": func() error { _, err := c.UpdateChapters(ctx, "one-piece", 1101); return err },
 	}
-	if elapsed > time.Second {
-		t.Fatalf("call took %v; deadline of 100ms not applied", elapsed)
+	for name, call := range calls {
+		start := time.Now()
+		err := call()
+		if elapsed := time.Since(start); elapsed > time.Second {
+			t.Errorf("%s took %v; deadline of 100ms not applied", name, elapsed)
+		}
+		if !errors.Is(err, domain.ErrUnavailable) {
+			t.Errorf("%s err = %v, want ErrUnavailable", name, err)
+		}
 	}
 }
 

@@ -135,11 +135,13 @@ func TestReleaseRejectsMissingOrBadToken(t *testing.T) {
 
 func TestReleaseForbiddenForNonAdmin(t *testing.T) {
 	h := newHarness(nil)
-	rec := h.do("POST", releasePath, h.token(t, false), `{"total_chapters":1101}`)
-	if rec.Code != http.StatusForbidden {
-		t.Fatalf("status = %d, want 403", rec.Code)
+	// The admin check comes before body validation, so an invalid body is 403 too.
+	for _, body := range []string{`{"total_chapters":1101}`, `{}`} {
+		rec := h.do("POST", releasePath, h.token(t, false), body)
+		if rec.Code != http.StatusForbidden || errorCode(t, rec) != "forbidden" {
+			t.Fatalf("body %s: got %d %s, want 403 forbidden", body, rec.Code, rec.Body.String())
+		}
 	}
-	errorCode(t, rec)
 	if len(h.notifier.events) != 0 {
 		t.Fatal("notifier called for non-admin")
 	}
@@ -147,22 +149,27 @@ func TestReleaseForbiddenForNonAdmin(t *testing.T) {
 
 func TestReleaseRejectsBadBody(t *testing.T) {
 	h := newHarness(nil)
-	for name, body := range map[string]string{
-		"empty":         "",
-		"not json":      "chapters please",
-		"missing field": `{}`,
-		"zero":          `{"total_chapters":0}`,
-		"negative":      `{"total_chapters":-5}`,
-		"string":        `{"total_chapters":"1101"}`,
-		"trailing data": `{"total_chapters":1101} garbage`,
-	} {
+	cases := map[string]struct{ body, code string }{
+		"empty":         {"", "invalid_body"},
+		"not json":      {"chapters please", "invalid_body"},
+		"string":        {`{"total_chapters":"1101"}`, "invalid_body"},
+		"trailing data": {`{"total_chapters":1101} garbage`, "invalid_body"},
+		"missing field": {`{}`, "invalid_chapter"},
+		"zero":          {`{"total_chapters":0}`, "invalid_chapter"},
+		"negative":      {`{"total_chapters":-5}`, "invalid_chapter"},
+		// 2^32 + 1101 would wrap to 1101 in the int32 proto field.
+		"above int32": {`{"total_chapters":4294968397}`, "invalid_chapter"},
+	}
+	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
-			rec := h.do("POST", releasePath, h.token(t, true), body)
-			if rec.Code != http.StatusBadRequest {
-				t.Fatalf("status = %d, want 400 (%s)", rec.Code, rec.Body.String())
+			rec := h.do("POST", releasePath, h.token(t, true), tc.body)
+			if rec.Code != http.StatusBadRequest || errorCode(t, rec) != tc.code {
+				t.Fatalf("got %d %s, want 400 %s", rec.Code, rec.Body.String(), tc.code)
 			}
-			errorCode(t, rec)
 		})
+	}
+	if len(h.notifier.events) != 0 {
+		t.Fatal("notifier called for invalid body")
 	}
 }
 
@@ -170,20 +177,20 @@ func TestReleaseMapsCatalogErrors(t *testing.T) {
 	cases := []struct {
 		err  error
 		want int
+		code string
 	}{
-		{catalogdomain.ErrNotFound, http.StatusNotFound},
-		{catalogdomain.ErrInvalidArgument, http.StatusBadRequest},
-		{catalogdomain.ErrUnavailable, http.StatusServiceUnavailable},
-		{errors.New("something else"), http.StatusInternalServerError},
+		{catalogdomain.ErrNotFound, http.StatusNotFound, "manga_not_found"},
+		{catalogdomain.ErrInvalidArgument, http.StatusBadRequest, "invalid_argument"},
+		{catalogdomain.ErrUnavailable, http.StatusServiceUnavailable, "catalog_unavailable"},
+		{errors.New("something else"), http.StatusInternalServerError, "internal"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.err.Error(), func(t *testing.T) {
 			h := newHarness(fmt.Errorf("wrapped: %w", tc.err))
 			rec := h.do("POST", releasePath, h.token(t, true), `{"total_chapters":1101}`)
-			if rec.Code != tc.want {
-				t.Fatalf("status = %d, want %d", rec.Code, tc.want)
+			if rec.Code != tc.want || errorCode(t, rec) != tc.code {
+				t.Fatalf("got %d %s, want %d %s", rec.Code, rec.Body.String(), tc.want, tc.code)
 			}
-			errorCode(t, rec)
 			if len(h.notifier.events) != 0 {
 				t.Fatal("notifier called although catalog failed")
 			}
@@ -207,7 +214,7 @@ func TestReleaseSucceedsAndNotifies(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatal(err)
 	}
-	if body.Manga.ID != "one-piece" || body.Manga.TotalChapters != 1101 {
+	if body.Manga.ID != "one-piece" || body.Manga.TotalChapters != 1101 || !strings.Contains(rec.Body.String(), `"genres":[]`) {
 		t.Fatalf("body = %s", rec.Body.String())
 	}
 	want := catalogdomain.ChapterReleased{MangaID: "one-piece", Title: "One Piece", TotalChapters: 1101}
@@ -235,9 +242,29 @@ func TestWebSocketRouteRequiresAuthBeforeUpgrade(t *testing.T) {
 	if rec := upgrade(""); rec.Code != http.StatusUnauthorized {
 		t.Fatalf("no token: status = %d, want 401", rec.Code)
 	}
-	// With a valid token the request reaches the discussion handler
-	// (a 501 placeholder until the WebSocket hub lands).
-	if rec := upgrade(h.token(t, false)); rec.Code == http.StatusUnauthorized || rec.Code == http.StatusNotFound {
-		t.Fatalf("valid token: status = %d, want the discussion handler to run", rec.Code)
+	// With a valid token the request reaches the discussion handler: the
+	// placeholder answers 501. Partner: update this to expect 101 Switching Protocols.
+	if rec := upgrade(h.token(t, false)); rec.Code != http.StatusNotImplemented {
+		t.Fatalf("valid token: status = %d, want 501 from the discussion placeholder", rec.Code)
+	}
+}
+
+func TestUnknownRouteUsesErrorEnvelope(t *testing.T) {
+	rec := newHarness(nil).do("GET", "/api/nope", "", "")
+	if rec.Code != http.StatusNotFound || errorCode(t, rec) != "not_found" {
+		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestPanicUsesErrorEnvelope(t *testing.T) {
+	h := newHarness(nil)
+	// A nil Release use case panics inside the handler.
+	r := newRouter(routerDeps{Verifier: h.tokens, Release: nil, Log: slog.New(slog.NewTextHandler(io.Discard, nil))})
+	req := httptest.NewRequest("POST", releasePath, strings.NewReader(`{"total_chapters":1101}`))
+	req.Header.Set("Authorization", "Bearer "+h.token(t, true))
+	rec := httptest.NewRecorder()
+	r.ServeHTTP(rec, req)
+	if rec.Code != http.StatusInternalServerError || errorCode(t, rec) != "internal" {
+		t.Fatalf("got %d %s", rec.Code, rec.Body.String())
 	}
 }

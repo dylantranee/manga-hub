@@ -11,17 +11,22 @@ import (
 	"github.com/dylantranee/manga-hub/internal/catalog/domain"
 )
 
+// fakeCatalog records its arguments and answers with the catalog's canonical
+// record, which differs from the request (canonical id, its own count), so
+// tests can tell which one the use case reports.
 type fakeCatalog struct {
 	domain.Catalog
-	updated domain.Manga
-	err     error
+	err      error
+	gotID    string
+	gotTotal int
 }
 
 func (f *fakeCatalog) UpdateChapters(_ context.Context, id string, total int) (domain.Manga, error) {
+	f.gotID, f.gotTotal = id, total
 	if f.err != nil {
 		return domain.Manga{}, f.err
 	}
-	return domain.Manga{ID: id, Title: "One Piece", TotalChapters: total}, nil
+	return domain.Manga{ID: "one-piece", Title: "One Piece", TotalChapters: 1101}, nil
 }
 
 type fakeNotifier struct {
@@ -38,14 +43,18 @@ var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 
 func TestReleaseNotifiesAfterCatalogAcceptsIt(t *testing.T) {
 	n := &fakeNotifier{}
-	uc := app.NewReleaseChapters(&fakeCatalog{}, n, quiet)
+	cat := &fakeCatalog{}
+	uc := app.NewReleaseChapters(cat, n, quiet)
 
-	m, err := uc.Release(context.Background(), "one-piece", 1101)
+	m, err := uc.Release(context.Background(), "ONE-PIECE", 1101)
 	if err != nil {
 		t.Fatalf("Release: %v", err)
 	}
-	if m.TotalChapters != 1101 {
-		t.Fatalf("manga = %+v", m)
+	if cat.gotID != "ONE-PIECE" || cat.gotTotal != 1101 {
+		t.Fatalf("catalog called with (%q, %d)", cat.gotID, cat.gotTotal)
+	}
+	if m.ID != "one-piece" || m.TotalChapters != 1101 {
+		t.Fatalf("manga = %+v, want the catalog's record", m)
 	}
 	want := []domain.ChapterReleased{{MangaID: "one-piece", Title: "One Piece", TotalChapters: 1101}}
 	if len(n.events) != 1 || n.events[0] != want[0] {
@@ -71,7 +80,11 @@ func TestReleaseSucceedsWhenNotifierFails(t *testing.T) {
 	n := &fakeNotifier{err: errors.New("udp down")}
 	uc := app.NewReleaseChapters(&fakeCatalog{}, n, quiet)
 
-	if _, err := uc.Release(context.Background(), "one-piece", 1101); err != nil {
+	m, err := uc.Release(context.Background(), "one-piece", 1101)
+	if err != nil {
 		t.Fatalf("Release: %v, want nil (notifications are best-effort)", err)
+	}
+	if m.ID != "one-piece" || m.TotalChapters != 1101 {
+		t.Fatalf("manga = %+v", m)
 	}
 }
