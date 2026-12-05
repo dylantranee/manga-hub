@@ -14,7 +14,6 @@ import (
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
 	"google.golang.org/grpc"
-	"google.golang.org/grpc/credentials/insecure"
 
 	catalogapp "github.com/dylantranee/manga-hub/internal/catalog/app"
 	cataloginfra "github.com/dylantranee/manga-hub/internal/catalog/infra"
@@ -49,8 +48,9 @@ func run(log *slog.Logger) error {
 	defer stop()
 
 	// grpc.NewClient connects lazily: the backend starts even if the catalog
-	// is down, and catalog calls then fail fast with 503.
-	conn, err := grpc.NewClient(cfg.CatalogGRPCTarget, grpc.WithTransportCredentials(insecure.NewCredentials()))
+	// is down, and catalog calls then fail fast with 503 until a reconnect
+	// attempt (at most about every 0.5s) reaches it again.
+	conn, err := grpc.NewClient(cfg.CatalogGRPCTarget, cataloginfra.DialOptions()...)
 	if err != nil {
 		return fmt.Errorf("catalog client: %w", err)
 	}
