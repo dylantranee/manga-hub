@@ -70,6 +70,28 @@ func TestImportSeedSkipsNonEmptyCatalog(t *testing.T) {
 	}
 }
 
+func TestImportSeedIgnoresMissingFileWhenCatalogPopulated(t *testing.T) {
+	db := openCatalogDB(t)
+	ctx := context.Background()
+	if _, err := infra.ImportSeed(ctx, db, "testdata/seed.json"); err != nil {
+		t.Fatalf("first import: %v", err)
+	}
+
+	n, err := infra.ImportSeed(ctx, db, filepath.Join(t.TempDir(), "missing.json"))
+	if err != nil || n != 0 {
+		t.Fatalf("ImportSeed with missing file = %d, %v; want 0, nil", n, err)
+	}
+}
+
+func TestImportSeedRejectsEmptySeedForEmptyCatalog(t *testing.T) {
+	db := openCatalogDB(t)
+
+	n, err := infra.ImportSeed(context.Background(), db, "testdata/empty.json")
+	if err == nil {
+		t.Fatalf("ImportSeed = %d, nil; want an error for a seed with no manga", n)
+	}
+}
+
 // TestCommittedSeedMeetsSpec checks data/seed.json against F06-7: at least 30
 // manga across at least 4 genres, each with a known chapter count.
 func TestCommittedSeedMeetsSpec(t *testing.T) {
