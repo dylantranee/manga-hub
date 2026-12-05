@@ -74,6 +74,9 @@ type Error struct {
 // Error returns the server's message, suitable for showing to the user.
 func (e *Error) Error() string { return e.Message }
 
+// maxResponse caps how much of a response body is read.
+const maxResponse = 8 << 20
+
 func decodeError(resp *http.Response) error {
 	var env struct {
 		Error struct {
@@ -228,7 +231,13 @@ func (c *Client) do(ctx context.Context, method, path string, body, out any, ext
 	if resp.StatusCode < 200 || resp.StatusCode > 299 {
 		return resp.Header, decodeError(resp)
 	}
-	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
+	// Read the whole body first: a timeout or dropped connection while
+	// reading is the backend being unavailable, not a malformed reply.
+	b, err := io.ReadAll(io.LimitReader(resp.Body, maxResponse))
+	if err != nil {
+		return nil, fmt.Errorf("%w: read response: %w", ErrUnavailable, err)
+	}
+	if err := json.Unmarshal(b, out); err != nil {
 		return nil, fmt.Errorf("decode response: %w", err)
 	}
 	return resp.Header, nil

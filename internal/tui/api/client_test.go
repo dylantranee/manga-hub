@@ -298,6 +298,33 @@ func TestHangingBackendTimesOutAsUnavailable(t *testing.T) {
 	}
 }
 
+func TestBackendHangingMidBodyTimesOutAsUnavailable(t *testing.T) {
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(200)
+		_, _ = io.WriteString(w, `{"manga":[`)
+		w.(http.Flusher).Flush()
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(srv.Close)
+	t.Cleanup(func() { close(release) })
+
+	c := api.New(srv.URL, creds{token: "jwt-abc"}, 200*time.Millisecond)
+	start := time.Now()
+	_, err := c.Search(context.Background(), "one")
+
+	if !errors.Is(err, api.ErrUnavailable) {
+		t.Fatalf("err = %v, want ErrUnavailable", err)
+	}
+	if elapsed := time.Since(start); elapsed > 2*time.Second {
+		t.Fatalf("took %v, want about 200ms", elapsed)
+	}
+}
+
 func TestUnreachableBackendIsUnavailable(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	url := srv.URL
