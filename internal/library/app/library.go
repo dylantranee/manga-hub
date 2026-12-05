@@ -88,12 +88,11 @@ func (uc *Library) UpdateProgress(ctx context.Context, p Progress) (EntryView, e
 	if p.Status != "" && !p.Status.Valid() {
 		return EntryView{}, domain.ErrInvalidStatus
 	}
-	current, err := uc.repo.Get(ctx, p.UserID, p.MangaID)
-	if err != nil {
+	// Checked first so a manga outside the caller's library is entry_not_found
+	// even if the catalog does not know it. An empty status is resolved by the
+	// write itself, so a concurrent status change is never overwritten.
+	if _, err := uc.repo.Get(ctx, p.UserID, p.MangaID); err != nil {
 		return EntryView{}, err
-	}
-	if p.Status == "" {
-		p.Status = current.Status
 	}
 	m, err := uc.catalog.GetManga(ctx, p.MangaID)
 	if err != nil {

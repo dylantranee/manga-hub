@@ -90,11 +90,12 @@ func (r *Repository) Get(ctx context.Context, userID, mangaID string) (domain.En
 	return entryOrNotFound(row)
 }
 
-// UpdateProgress writes chapter and status and increments version in one
-// UPDATE ... RETURNING, so concurrent updates each get a distinct version.
+// UpdateProgress writes chapter and status (an empty status keeps the stored
+// one) and increments version in one UPDATE ... RETURNING, so concurrent
+// updates each get a distinct version and none overwrites another's status.
 func (r *Repository) UpdateProgress(ctx context.Context, userID, mangaID string, chapter int, status domain.Status) (domain.Entry, error) {
 	row := r.db.QueryRowContext(ctx,
-		`UPDATE user_library SET current_chapter = ?, status = ?, version = version + 1, updated_at = ?
+		`UPDATE user_library SET current_chapter = ?, status = COALESCE(NULLIF(?, ''), status), version = version + 1, updated_at = ?
 		 WHERE user_id = ? AND manga_id = ? RETURNING `+entryColumns,
 		chapter, string(status), now().Format(time.RFC3339), userID, mangaID)
 	return entryOrNotFound(row)

@@ -36,8 +36,8 @@ type Repository interface {
 	// Get returns one entry, or ErrEntryNotFound.
 	Get(ctx context.Context, userID, mangaID string) (Entry, error)
 	// UpdateProgress sets the chapter and status and increases the version by
-	// one in a single atomic write, returning the stored entry. A missing
-	// entry is ErrEntryNotFound.
+	// one in a single atomic write, returning the stored entry. An empty status
+	// keeps the stored one. A missing entry is ErrEntryNotFound.
 	UpdateProgress(ctx context.Context, userID, mangaID string, chapter int, status Status) (Entry, error)
 }
 

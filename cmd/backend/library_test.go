@@ -199,6 +199,29 @@ func TestLibraryProgressSavesChapterBoundsAndBumpsVersion(t *testing.T) {
 	}
 }
 
+func TestLibraryProgressWithoutStatusKeepsCurrentStatus(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	tok, userID := h.signUp(t, "alice")
+	if rec := h.do("POST", "/api/library", tok, `{"manga_id":"one-piece","status":"completed"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body.String())
+	}
+	rec := h.putProgress(tok, "one-piece", "", `{"current_chapter":40}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put: %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	want := entryJSON{MangaID: "one-piece", Title: "One Piece", Status: "completed", CurrentChapter: 40, TotalChapters: 1100, Version: 2}
+	if got := withoutTime(t, decodeEntry(t, rec)); got != want {
+		t.Fatalf("entry = %+v, want %+v", got, want)
+	}
+	if got := h.listLibrary(t, tok); len(got) != 1 || got[0] != want {
+		t.Fatalf("list = %+v, want [%+v]", got, want)
+	}
+	wantEv := librarydomain.ProgressUpdated{UserID: userID, MangaID: "one-piece", Chapter: 40, Status: "completed", Version: 2}
+	if got := h.publisher.published(); len(got) != 1 || got[0] != wantEv {
+		t.Fatalf("published %+v, want [%+v]", got, wantEv)
+	}
+}
+
 func TestLibraryProgressSavesEachStatusAndRejectsDropped(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	tok, _ := h.signUp(t, "alice")
