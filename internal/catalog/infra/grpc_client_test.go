@@ -227,3 +227,40 @@ func TestClientReportsUnreachableServerAsUnavailable(t *testing.T) {
 		t.Fatalf("err = %v, want ErrUnavailable", err)
 	}
 }
+
+// While the catalog is down and calls keep arriving, the client must retry
+// the connection often enough that a restarted catalog is used within about
+// a second, not after gRPC's default backoff (which grows to minutes).
+func TestClientRetriesUnreachableCatalogAtLeastEverySecond(t *testing.T) {
+	var mu sync.Mutex
+	var dials []time.Time
+	refuse := func(context.Context, string) (net.Conn, error) {
+		mu.Lock()
+		dials = append(dials, time.Now())
+		mu.Unlock()
+		return nil, errors.New("refused")
+	}
+	conn, err := grpc.NewClient("passthrough:///down",
+		append(infra.DialOptions(), grpc.WithContextDialer(refuse))...)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	c := infra.NewCatalogClient(conn, 100*time.Millisecond)
+
+	for end := time.Now().Add(5 * time.Second); time.Now().Before(end); {
+		_, _ = c.GetManga(context.Background(), "one-piece")
+		time.Sleep(50 * time.Millisecond)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(dials) < 2 {
+		t.Fatalf("dial attempts = %d, want several", len(dials))
+	}
+	for i := 1; i < len(dials); i++ {
+		if gap := dials[i].Sub(dials[i-1]); gap > time.Second {
+			t.Errorf("gap between dial %d and %d = %v, want at most 1s", i-1, i, gap)
+		}
+	}
+}
