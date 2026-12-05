@@ -85,6 +85,7 @@ func run() (err error) {
 
 	var shell *tui.Shell
 	var library *screens.Library
+	var login *screens.Login
 
 	// endSession is the one way out of a login: the Logout key, an expired
 	// token on TCP (auth_error) and a 401 from the API all come here. UI
@@ -92,6 +93,7 @@ func run() (err error) {
 	endSession := func(status string) {
 		session.Logout() // fires OnLogout: stops the sync client
 		library.Reset()
+		login.Reset()
 		_ = shell.Show(tui.ScreenLogin)
 		shell.SetStatus(status)
 	}
@@ -136,7 +138,8 @@ func run() (err error) {
 		log.Info("tcp sync state", "status", st.Status.String(), "session_id", st.SessionID, "err", st.Err)
 	})
 
-	own := []tui.Screen{screens.NewLogin(deps), screens.NewBrowser(deps, details), details, library}
+	login = screens.NewLogin(deps)
+	own := []tui.Screen{login, screens.NewBrowser(deps, details), details, library}
 
 	// ---- Partner screens (Khoi Nguyen): register Discussion, Notifications and Connection Status here. ----
 	// Contract-approved exception to ownership (docs/CONTRACTS.md, TUI): Khoi

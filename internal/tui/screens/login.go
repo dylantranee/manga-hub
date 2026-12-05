@@ -91,3 +91,12 @@ func (l *Login) register() {
 		showInfo(l.msg, "Account "+u.Username+" created; press Login.")
 	})
 }
+
+// Reset clears the username, password and message so the next person to use
+// the terminal starts from an empty form. Call it on the UI goroutine when the
+// session ends.
+func (l *Login) Reset() {
+	l.user.SetText("")
+	l.pass.SetText("")
+	l.msg.SetText("")
+}
