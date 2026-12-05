@@ -12,7 +12,7 @@ Binding requirement: the v3.0 student specification. The older spec, use-case an
 | **Sat 12 Dec, 20:00** | **Partner deadline: UDP, WebSocket and partner TUI screens merged to `main`** |
 | 13 to 15 Dec | Redis cache, end-to-end integration, multi-client and fault tests, `go test -race` |
 | 16 to 18 Dec | Technical report (LaTeX); partner sections written after their code is merged |
-| **Sat 19 Dec, 23:59** | **Submission: `GroupXX_MangaHub.zip` on Blackboard** |
+| **Sat 19 Dec, 23:59** | **Submission: `Group04_MangaHub.zip` on Blackboard** |
 | Wed 23 Dec | Live demo (both members attend) |
 
 ## Ownership
@@ -28,9 +28,9 @@ Each owner must be able to explain their features end to end during the demo Q&A
 | AniList seed import | Van Tran |
 | TUI shell, safe event dispatch, Login, Browser, Details, Library screens | Van Tran |
 | Admin release endpoint, `/ws` auth route, integration interfaces and stubs | Van Tran |
-| F04 New-chapter notifications (UDP) | @enemkayy |
-| F05 Live discussion (WebSocket rooms) | @enemkayy |
-| TUI Discussion, Notifications, Connection Status screens | @enemkayy |
+| F04 New-chapter notifications (UDP) | Khoi Nguyen |
+| F05 Live discussion (WebSocket rooms) | Khoi Nguyen |
+| TUI Discussion, Notifications, Connection Status screens | Khoi Nguyen |
 
 ## Architecture (Domain-Driven Design)
 

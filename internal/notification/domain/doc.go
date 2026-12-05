@@ -3,5 +3,5 @@
 // Entities, value objects, domain events and repository interfaces live here.
 // Dependency rule: this package imports only the Go standard library.
 //
-// Owner: @enemkayy.
+// Owner: Khoi Nguyen (@enemkayy).
 package domain

@@ -81,7 +81,7 @@ Library status values: `plan-to-read`, `reading`, `completed`.
 - `version` increases monotonically per library entry; clients ignore an event whose `version` is not newer than what they show.
 - The TUI sends its `session_id` in the `X-Session-ID` header on the progress PUT so the originating session is skipped.
 
-## UDP notifications (`UDP_ADDR`), owner @enemkayy
+## UDP notifications (`UDP_ADDR`), owner Khoi Nguyen
 
 - One JSON object per datagram. Best-effort: no delivery guarantee, and nothing in the system may depend on a notification arriving.
 - Client to server:
@@ -102,7 +102,7 @@ Library status values: `plan-to-read`, `reading`, `completed`.
 
 - The server records the datagram's source address for that user's session and sends `new_chapter` only to subscribed addresses. A send failure to one address is logged and skipped; it must not stop the others or crash the server.
 
-## WebSocket discussion (`GET /ws` on `HTTP_ADDR`), owner @enemkayy
+## WebSocket discussion (`GET /ws` on `HTTP_ADDR`), owner Khoi Nguyen
 
 - Gorilla WebSocket. The handshake carries `Authorization: Bearer <token>`; the shared JWT middleware rejects it with 401 before upgrading.
 - Client to server:
