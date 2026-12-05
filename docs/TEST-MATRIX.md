@@ -93,6 +93,7 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 | F06-5 | `UpdateChapters` with a count not greater than current | `InvalidArgument` → 400 | `TestClientMapsStatusCodesToDomainErrors`, `TestServerUpdateChaptersNotGreaterIsInvalidAndKeepsCount`, `TestReleaseMapsCatalogErrors` | |
 | F06-6 | Every backend call carries a deadline | Slow or stopped catalog → `Unavailable` within `GRPC_TIMEOUT` | `TestClientEnforcesTimeoutOnSlowServer` | yes |
 | F06-7 | Seed import | At least 30 manga across at least 4 genres; imported only when the catalog is empty | `TestImportSeedFillsEmptyCatalog`, `TestImportSeedSkipsNonEmptyCatalog`, `TestCommittedSeedMeetsSpec` | |
+| F06-8 | Stop `cmd/catalog`, keep searching, then restart it | Searches return 503 while it is down and 200 again within about 1s of the restart, without restarting the backend | `TestClientRetriesUnreachableCatalogAtLeastEverySecond` (catalog/infra); planned: manual | |
 
 ## F07 Redis cache (optional)
 
