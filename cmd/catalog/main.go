@@ -8,6 +8,7 @@ import (
 	"os"
 	"os/signal"
 	"syscall"
+	"time"
 
 	"google.golang.org/grpc"
 
@@ -17,6 +18,9 @@ import (
 	"github.com/dylantranee/manga-hub/internal/platform/sqlite"
 	catalogv1 "github.com/dylantranee/manga-hub/proto/catalog/v1"
 )
+
+// shutdownGrace bounds how long in-flight RPCs may finish after SIGINT/SIGTERM.
+const shutdownGrace = 5 * time.Second
 
 func main() {
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -66,7 +70,18 @@ func run(log *slog.Logger) error {
 	select {
 	case <-ctx.Done():
 		log.Info("shutting down")
-		srv.GracefulStop()
+		stopped := make(chan struct{})
+		go func() {
+			srv.GracefulStop()
+			close(stopped)
+		}()
+		select {
+		case <-stopped:
+		case <-time.After(shutdownGrace):
+			log.Warn("graceful stop timed out, closing open RPCs", "after", shutdownGrace)
+			srv.Stop()
+			<-stopped
+		}
 		return nil
 	case err := <-errc:
 		if errors.Is(err, grpc.ErrServerStopped) {
