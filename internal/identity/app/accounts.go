@@ -53,6 +53,24 @@ func (a *Accounts) Register(ctx context.Context, username, password string) (dom
 	return a.create(ctx, username, password, false)
 }
 
+// EnsureAdmin creates an admin account with username and password unless an
+// account with that username already exists; an existing account is never
+// changed. The same input rules as Register apply (domain.ErrInvalidInput).
+func (a *Accounts) EnsureAdmin(ctx context.Context, username, password string) error {
+	_, err := a.users.FindByUsername(ctx, strings.TrimSpace(username))
+	if err == nil {
+		return nil
+	}
+	if !errors.Is(err, domain.ErrUserNotFound) {
+		return err
+	}
+	_, err = a.create(ctx, username, password, true)
+	if errors.Is(err, domain.ErrUsernameTaken) {
+		return nil // created concurrently by another process
+	}
+	return err
+}
+
 func (a *Accounts) create(ctx context.Context, username, password string, admin bool) (domain.User, error) {
 	username = strings.TrimSpace(username)
 	if n := utf8.RuneCountInString(username); n < 1 || n > 32 || utf8.RuneCountInString(password) < 8 {

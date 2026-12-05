@@ -416,6 +416,52 @@ func TestRegisterRejectsInvalidInput(t *testing.T) {
 	}
 }
 
+func TestSeededAdminCanLogInAndRelease(t *testing.T) {
+	h := newHarness(t, nil)
+	if err := h.accounts.EnsureAdmin(context.Background(), "admin", "adminpass1"); err != nil {
+		t.Fatal(err)
+	}
+	rec, body := h.login(t, "admin", "adminpass1")
+	if rec.Code != http.StatusOK || !body.User.IsAdmin {
+		t.Fatalf("login: %d %s", rec.Code, rec.Body.String())
+	}
+	if claims, err := h.tokens.Verify(body.Token); err != nil || !claims.IsAdmin {
+		t.Fatalf("claims = %+v, %v; want is_admin", claims, err)
+	}
+	if rec := h.do("POST", releasePath, body.Token, `{"total_chapters":1101}`); rec.Code != http.StatusOK {
+		t.Fatalf("release with seeded admin: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestAdminSeedNeverOverwritesExistingUser(t *testing.T) {
+	h := newHarness(t, nil)
+	ctx := context.Background()
+	if err := h.accounts.EnsureAdmin(ctx, "admin", "adminpass1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := h.accounts.EnsureAdmin(ctx, "admin", "otherpass2"); err != nil {
+		t.Fatalf("second seed: %v", err)
+	}
+	if rec, _ := h.login(t, "admin", "adminpass1"); rec.Code != http.StatusOK {
+		t.Fatalf("original password: %d, want 200", rec.Code)
+	}
+	if rec, _ := h.login(t, "admin", "otherpass2"); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("second seed password: %d, want 401", rec.Code)
+	}
+
+	// A regular account with the admin username is left as is, not promoted.
+	if rec := h.do("POST", "/api/auth/register", "", `{"username":"root","password":"userpass1"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("register: %d", rec.Code)
+	}
+	if err := h.accounts.EnsureAdmin(ctx, "root", "adminpass1"); err != nil {
+		t.Fatal(err)
+	}
+	rec, body := h.login(t, "root", "userpass1")
+	if rec.Code != http.StatusOK || body.User.IsAdmin {
+		t.Fatalf("existing user after seed: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestLoginRejectsInvalidBody(t *testing.T) {
 	h := newHarness(t, nil)
 	cases := map[string]struct{ body, code string }{
