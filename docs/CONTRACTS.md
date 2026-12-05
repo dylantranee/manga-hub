@@ -19,6 +19,10 @@ All addresses come from environment variables (see `.env.example`). Never hardco
 | `REDIS_ADDR` | `localhost:6379` | backend |
 | `CACHE_TTL` | `30s` | backend |
 | `JWT_SECRET`, `JWT_TTL` | none, `24h` | backend |
+| `BACKEND_DB_PATH` | `./var/backend.db` | backend (`users`, `user_library`) |
+| `CATALOG_DB_PATH` | `./var/catalog.db` | catalog (`manga`) |
+| `SEED_PATH` | `./data/seed.json` | catalog, imported only when `manga` is empty |
+| `ADMIN_USERNAME`, `ADMIN_PASSWORD` | `admin`, none | backend; seeds the admin account at startup if it does not exist (skipped with a warning when the password is empty) |
 
 The TUI reads the backend host and the same port variables.
 
@@ -62,6 +66,26 @@ Errors use one envelope and these statuses:
 | 503 | catalog unavailable or deadline exceeded |
 
 Library status values: `plan-to-read`, `reading`, `completed`.
+
+### Request and response bodies
+
+A user object is `{"id":"u_...","username":"alice","is_admin":false}`. A manga object has the gRPC fields: `{"id","title","author","genres":[...],"status","total_chapters","description"}`. A library entry is:
+
+```json
+{"manga_id":"one-piece","title":"One Piece","status":"reading","current_chapter":25,"total_chapters":1100,"version":2,"updated_at":"2026-12-07T10:00:00Z"}
+```
+
+| Request | Success | Errors |
+|---|---|---|
+| `POST /api/auth/register` `{"username":"alice","password":"secret123"}` | 201 `{"user":{...}}` | 400 `invalid_input` (username empty after trimming or longer than 32 characters, password shorter than 8), 409 `username_taken` |
+| `POST /api/auth/login` `{"username","password"}` | 200 `{"token":"<jwt>","user":{...}}` | 400 `invalid_input`, 401 `invalid_credentials` (same response for an unknown user and a wrong password) |
+| `GET /api/manga?q=one&limit=20` | 200 `{"manga":[...]}`, `[]` when nothing matches | 503 `catalog_unavailable` |
+| `GET /api/manga/:id` | 200 `{"manga":{...}}`, header `X-Cache: HIT` or `MISS` | 404 `manga_not_found`, 503 `catalog_unavailable` |
+| `GET /api/library` | 200 `{"entries":[...]}`, `[]` when empty | |
+| `POST /api/library` `{"manga_id":"one-piece","status":"reading"}` (`status` optional, default `plan-to-read`) | 201 `{"entry":{...}}` with `current_chapter` 0 and `version` 1 | 400 `invalid_status`, 404 `manga_not_found`, 409 `already_in_library`, 503 `catalog_unavailable` |
+| `PUT /api/library/:mangaId/progress` `{"current_chapter":25,"status":"reading"}`, optional header `X-Session-ID` | 200 `{"entry":{...}}`, `version` increased by 1 | 400 `invalid_chapter` (outside 0..`total_chapters`) or `invalid_status`, 404 `entry_not_found` (not in library), 503 `catalog_unavailable` |
+
+A body that is not exactly one JSON object is 400 `invalid_body`. The user is always the token's subject; a `user_id` in a body is ignored.
 
 Request bodies must be exactly one JSON object; trailing data is a 400.
 
@@ -206,6 +230,25 @@ WebSocket discussion (`internal/discussion/transport`, placeholder `routes.go` a
 ```go
 func RegisterRoutes(r gin.IRoutes, requireUser gin.HandlerFunc)
 ```
+
+Progress events (`internal/library/domain`). The library use case calls the publisher only after the change is committed; `sync` implements it over TCP. A publish error is logged and does not fail the request.
+
+```go
+type ProgressUpdated struct {
+    UserID          string
+    MangaID         string
+    Chapter         int
+    Status          Status // plan-to-read | reading | completed
+    Version         int
+    OriginSessionID string // X-Session-ID of the updating session; it is skipped
+}
+
+type ProgressPublisher interface {
+    PublishProgress(ctx context.Context, ev ProgressUpdated) error
+}
+```
+
+SQLite (`internal/platform/sqlite`): `Open(path)` creates the parent directory and enforces foreign keys. Each context creates its own tables from its `infra` package; `cmd/backend` creates identity's `users` before library's `user_library`, which references it.
 
 HTTP helpers (`internal/platform/httpx`): `Error(c, status, code, message)` writes the error envelope; `DecodeJSON(c, &v)` decodes one JSON object and rejects trailing data.
 
