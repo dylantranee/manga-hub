@@ -30,7 +30,7 @@ func backend(t *testing.T, status int, header map[string]string, body string) (*
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		b, _ := io.ReadAll(r.Body)
 		*rec = recorded{
-			method: r.Method, path: r.URL.Path, query: r.URL.RawQuery,
+			method: r.Method, path: r.URL.EscapedPath(), query: r.URL.RawQuery,
 			auth: r.Header.Get("Authorization"), sessionID: r.Header.Get("X-Session-ID"),
 			body: string(b),
 		}
@@ -348,5 +348,29 @@ func TestNonEnvelopeErrorStillTyped(t *testing.T) {
 	}
 	if apiErr.Status != 502 || apiErr.Code != "" {
 		t.Fatalf("got %+v, want status 502 and empty code", *apiErr)
+	}
+}
+
+func TestIDsAndQueriesAreEscaped(t *testing.T) {
+	srv, rec := backend(t, 200, nil, `{"manga":[],"entry":`+entryJSON+`}`)
+	c := newClient(srv, creds{token: "jwt-abc"})
+
+	if _, err := c.Search(context.Background(), "x&limit=1"); err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if rec.path != "/api/manga" || rec.query != "q=x%26limit%3D1" {
+		t.Errorf("search sent %s?%s, want /api/manga?q=x%%26limit%%3D1", rec.path, rec.query)
+	}
+
+	_, _, _ = c.Details(context.Background(), "a/b")
+	if rec.path != "/api/manga/a%2Fb" {
+		t.Errorf("details path %s, want /api/manga/a%%2Fb", rec.path)
+	}
+
+	if _, err := c.UpdateProgress(context.Background(), "a/b", 1, "reading"); err != nil {
+		t.Fatalf("UpdateProgress: %v", err)
+	}
+	if rec.path != "/api/library/a%2Fb/progress" {
+		t.Errorf("progress path %s, want /api/library/a%%2Fb/progress", rec.path)
 	}
 }
