@@ -1,11 +1,77 @@
 package main
 
 import (
-	"fmt"
+	"context"
+	"errors"
+	"log/slog"
+	"net"
 	"os"
+	"os/signal"
+	"syscall"
+
+	"google.golang.org/grpc"
+
+	"github.com/dylantranee/manga-hub/internal/catalog/infra"
+	"github.com/dylantranee/manga-hub/internal/catalog/transport"
+	"github.com/dylantranee/manga-hub/internal/platform/config"
+	"github.com/dylantranee/manga-hub/internal/platform/sqlite"
+	catalogv1 "github.com/dylantranee/manga-hub/proto/catalog/v1"
 )
 
 func main() {
-	fmt.Fprintln(os.Stderr, "catalog: not implemented yet")
-	os.Exit(1)
+	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
+	if err := run(log); err != nil {
+		log.Error("catalog stopped", "err", err)
+		os.Exit(1)
+	}
+}
+
+func run(log *slog.Logger) error {
+	cfg, err := config.Load(os.Getenv)
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	db, err := sqlite.Open(cfg.CatalogDBPath)
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	if err := infra.Migrate(db); err != nil {
+		return err
+	}
+	n, err := infra.ImportSeed(ctx, db, cfg.SeedPath)
+	if err != nil {
+		return err
+	}
+	if n > 0 {
+		log.Info("seed imported", "path", cfg.SeedPath, "manga", n)
+	} else {
+		log.Info("seed skipped, catalog not empty", "db", cfg.CatalogDBPath)
+	}
+
+	lis, err := net.Listen("tcp", cfg.GRPCAddr)
+	if err != nil {
+		return err
+	}
+	srv := grpc.NewServer(grpc.UnaryInterceptor(transport.LoggingInterceptor(log)))
+	catalogv1.RegisterCatalogServiceServer(srv, transport.NewCatalogServer(infra.NewMangaRepository(db)))
+
+	errc := make(chan error, 1)
+	go func() { errc <- srv.Serve(lis) }()
+	log.Info("catalog listening", "addr", lis.Addr().String(), "db", cfg.CatalogDBPath)
+
+	select {
+	case <-ctx.Done():
+		log.Info("shutting down")
+		srv.GracefulStop()
+		return nil
+	case err := <-errc:
+		if errors.Is(err, grpc.ErrServerStopped) {
+			return nil
+		}
+		return err
+	}
 }
