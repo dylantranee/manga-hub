@@ -81,9 +81,9 @@ A user object is `{"id":"u_...","username":"alice","is_admin":false}`. A manga o
 | `POST /api/auth/login` `{"username","password"}` | 200 `{"token":"<jwt>","user":{...}}` | 400 `invalid_input`, 401 `invalid_credentials` (same response for an unknown user and a wrong password) |
 | `GET /api/manga?q=one&limit=20` | 200 `{"manga":[...]}`, `[]` when nothing matches | 400 `invalid_input` (`limit` not an integer in 1..50; default 20), 503 `catalog_unavailable` |
 | `GET /api/manga/:id` | 200 `{"manga":{...}}`, header `X-Cache: HIT` or `MISS` | 404 `manga_not_found`, 503 `catalog_unavailable` |
-| `GET /api/library` | 200 `{"entries":[...]}`, `[]` when empty | |
-| `POST /api/library` `{"manga_id":"one-piece","status":"reading"}` (`status` optional, default `plan-to-read`) | 201 `{"entry":{...}}` with `current_chapter` 0 and `version` 1 | 400 `invalid_status`, 404 `manga_not_found`, 409 `already_in_library`, 503 `catalog_unavailable` |
-| `PUT /api/library/:mangaId/progress` `{"current_chapter":25,"status":"reading"}`, optional header `X-Session-ID` | 200 `{"entry":{...}}`, `version` increased by 1 | 400 `invalid_chapter` (outside 0..`total_chapters`) or `invalid_status`, 404 `entry_not_found` (not in library), 503 `catalog_unavailable` |
+| `GET /api/library` | 200 `{"entries":[...]}`, `[]` when empty, in the order added; `title` and `total_chapters` come from the catalog | 503 `catalog_unavailable` (entries are not returned without their catalog fields) |
+| `POST /api/library` `{"manga_id":"one-piece","status":"reading"}` (`status` optional, default `plan-to-read`) | 201 `{"entry":{...}}` with `current_chapter` 0 and `version` 1 | 400 `invalid_body` (`manga_id` missing or empty) or `invalid_status`, 404 `manga_not_found`, 409 `already_in_library`, 503 `catalog_unavailable` |
+| `PUT /api/library/:mangaId/progress` `{"current_chapter":25,"status":"reading"}` (`current_chapter` required; `status` optional, keeps the current one), optional header `X-Session-ID` | 200 `{"entry":{...}}`, `version` increased by 1 | 400 `invalid_body` (`current_chapter` missing or not an integer), `invalid_chapter` (outside 0..`total_chapters`) or `invalid_status`, 404 `entry_not_found` (not in the caller's library, checked before the catalog, so also for an unknown manga), 503 `catalog_unavailable` |
 
 A body that is not exactly one JSON object, or is larger than 1 MiB, is 400 `invalid_body`. The user is always the token's subject; a `user_id` in a body is ignored.
 
