@@ -287,7 +287,7 @@ func TestPanicUsesErrorEnvelope(t *testing.T) {
 	}
 }
 
-// userBody decodes {"user":{...}} or the user inside a login response.
+// userJSON is the user object in register and login responses.
 type userJSON struct {
 	ID       string `json:"id"`
 	Username string `json:"username"`
