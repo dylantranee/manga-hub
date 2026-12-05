@@ -109,13 +109,10 @@ func TestLibraryAddReturns201AndAppearsInList(t *testing.T) {
 		t.Fatalf("entry = %+v, want %+v", e, wantNaruto)
 	}
 
+	// Listed in the order added.
 	got := h.listLibrary(t, tok)
-	byID := map[string]entryJSON{}
-	for _, e := range got {
-		byID[e.MangaID] = e
-	}
-	if len(got) != 2 || byID["one-piece"] != want || byID["naruto"] != wantNaruto {
-		t.Fatalf("list = %+v, want one-piece and naruto", got)
+	if len(got) != 2 || got[0] != want || got[1] != wantNaruto {
+		t.Fatalf("list = %+v, want [%+v %+v]", got, want, wantNaruto)
 	}
 }
 
