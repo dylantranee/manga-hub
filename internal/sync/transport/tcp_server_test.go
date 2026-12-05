@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net"
 	"regexp"
+	"strings"
 	"testing"
 	"time"
 
@@ -286,8 +287,6 @@ func TestTCPDisconnectedSessionDoesNotStopDelivery(t *testing.T) {
 		t.Fatalf("session B got %s, want %s", got, onePiece25)
 	}
 
-	// Publish again after the server has had time to notice the disconnect.
-	time.Sleep(100 * time.Millisecond)
 	publish(t, srv, onePieceEvent("u_1", ""))
 	if got := a.readLine(); got != onePiece25 {
 		t.Fatalf("session A second event = %s", got)
@@ -313,6 +312,34 @@ func TestTCPSlowSessionDoesNotBlockPublishOrOthers(t *testing.T) {
 	}
 	if elapsed := time.Since(start); elapsed > 2*time.Second {
 		t.Fatalf("publishing took %v; a slow session blocked the publisher", elapsed)
+	}
+
+	publish(t, srv, onePieceEvent("u_1", ""))
+	if got := fast.readLine(); got != onePiece25 {
+		t.Fatalf("fast session got %s, want %s", got, onePiece25)
+	}
+}
+
+// F03-11
+func TestTCPSessionThatStopsReadingIsClosedAfterWriteTimeout(t *testing.T) {
+	srv := startServer(t, func(s *transport.TCPServer) { s.WriteTimeout = 200 * time.Millisecond })
+	slow, _ := login(t, srv, "u_1")
+	fast, fastID := login(t, srv, "u_1")
+
+	// One event far larger than the socket buffers: the queue never fills,
+	// so only the write deadline can end the blocked write.
+	huge := onePieceEvent("u_1", fastID)
+	huge.MangaID = strings.Repeat("x", 32<<20)
+	publish(t, srv, huge)
+
+	time.Sleep(500 * time.Millisecond) // past WriteTimeout, slow client not reading
+
+	// Drain what was buffered: a closed session ends in EOF or reset,
+	// an open one blocks until the read deadline.
+	_ = slow.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	_, err := io.Copy(io.Discard, slow.conn)
+	if ne, ok := err.(net.Error); ok && ne.Timeout() {
+		t.Fatal("slow session still open after WriteTimeout")
 	}
 
 	publish(t, srv, onePieceEvent("u_1", ""))
