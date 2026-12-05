@@ -21,12 +21,20 @@ func NewDispatcher(app *tview.Application) Dispatcher {
 	return &appDispatcher{app: app}
 }
 
+// NewGuardedDispatcher is NewDispatcher with dispatched funcs run under
+// guard, so a panic in one is reported to guard.OnPanic instead of crashing
+// the UI loop.
+func NewGuardedDispatcher(app *tview.Application, guard *Guard) Dispatcher {
+	return &appDispatcher{app: app, guard: guard}
+}
+
 // appDispatcher queues funcs and forwards them one at a time from a single
 // drainer goroutine. tview's QueueUpdateDraw blocks until the UI loop has run
 // f, so calling it directly from the UI goroutine would deadlock; the drainer
 // keeps Dispatch non-blocking and preserves order.
 type appDispatcher struct {
 	app      *tview.Application
+	guard    *Guard
 	mu       sync.Mutex
 	queue    []func()
 	draining bool
@@ -38,7 +46,7 @@ func (d *appDispatcher) Dispatch(f func()) {
 	d.queue = append(d.queue, f)
 	if !d.draining {
 		d.draining = true
-		go d.drain()
+		go d.guard.Run(d.drain)
 	}
 }
 
@@ -54,6 +62,6 @@ func (d *appDispatcher) drain() {
 		d.queue[0] = nil
 		d.queue = d.queue[1:]
 		d.mu.Unlock()
-		d.app.QueueUpdateDraw(f)
+		d.app.QueueUpdateDraw(func() { d.guard.Run(f) })
 	}
 }
