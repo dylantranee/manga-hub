@@ -79,7 +79,7 @@ A user object is `{"id":"u_...","username":"alice","is_admin":false}`. A manga o
 |---|---|---|
 | `POST /api/auth/register` `{"username":"alice","password":"secret123"}` | 201 `{"user":{...}}`; the username is stored as typed but compared case-insensitively, so `Alice` and `alice` are the same account for register and login | 400 `invalid_input` (username empty after trimming or longer than 32 characters, password shorter than 8 characters or longer than 72 bytes, the bcrypt limit), 409 `username_taken` |
 | `POST /api/auth/login` `{"username","password"}` | 200 `{"token":"<jwt>","user":{...}}` | 400 `invalid_input`, 401 `invalid_credentials` (same response for an unknown user and a wrong password) |
-| `GET /api/manga?q=one&limit=20` | 200 `{"manga":[...]}`, `[]` when nothing matches | 503 `catalog_unavailable` |
+| `GET /api/manga?q=one&limit=20` | 200 `{"manga":[...]}`, `[]` when nothing matches | 400 `invalid_input` (`limit` not an integer in 1..50; default 20), 503 `catalog_unavailable` |
 | `GET /api/manga/:id` | 200 `{"manga":{...}}`, header `X-Cache: HIT` or `MISS` | 404 `manga_not_found`, 503 `catalog_unavailable` |
 | `GET /api/library` | 200 `{"entries":[...]}`, `[]` when empty | |
 | `POST /api/library` `{"manga_id":"one-piece","status":"reading"}` (`status` optional, default `plan-to-read`) | 201 `{"entry":{...}}` with `current_chapter` 0 and `version` 1 | 400 `invalid_status`, 404 `manga_not_found`, 409 `already_in_library`, 503 `catalog_unavailable` |
