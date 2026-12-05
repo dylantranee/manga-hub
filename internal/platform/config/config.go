@@ -92,6 +92,18 @@ func (c Config) BackendTCPAddr() string {
 	return net.JoinHostPort(c.BackendHost, port(c.TCPAddr))
 }
 
+// BackendUDPAddr is the address the TUI sends notification datagrams to:
+// BackendHost joined with the port of UDPAddr, for example localhost:9091.
+func (c Config) BackendUDPAddr() string {
+	return net.JoinHostPort(c.BackendHost, port(c.UDPAddr))
+}
+
+// BackendWSURL is the discussion WebSocket URL: BackendHost joined with the
+// port of HTTPAddr, path /ws, for example ws://localhost:8080/ws.
+func (c Config) BackendWSURL() string {
+	return "ws://" + net.JoinHostPort(c.BackendHost, port(c.HTTPAddr)) + "/ws"
+}
+
 // port returns the port of a listen address such as ":8080" or "0.0.0.0:8080".
 func port(addr string) string {
 	if _, p, err := net.SplitHostPort(addr); err == nil {

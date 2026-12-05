@@ -89,6 +89,7 @@ func TestBackendURLsJoinHostWithListenPorts(t *testing.T) {
 		"BACKEND_HOST": "10.0.0.5",
 		"HTTP_ADDR":    ":8081",
 		"TCP_ADDR":     "0.0.0.0:9095",
+		"UDP_ADDR":     ":9096",
 	}))
 	if err != nil {
 		t.Fatalf("Load: %v", err)
@@ -98,6 +99,12 @@ func TestBackendURLsJoinHostWithListenPorts(t *testing.T) {
 	}
 	if got := cfg.BackendTCPAddr(); got != "10.0.0.5:9095" {
 		t.Errorf("BackendTCPAddr = %q, want 10.0.0.5:9095", got)
+	}
+	if got := cfg.BackendUDPAddr(); got != "10.0.0.5:9096" {
+		t.Errorf("BackendUDPAddr = %q, want 10.0.0.5:9096", got)
+	}
+	if got := cfg.BackendWSURL(); got != "ws://10.0.0.5:8081/ws" {
+		t.Errorf("BackendWSURL = %q, want ws://10.0.0.5:8081/ws", got)
 	}
 }
 
@@ -111,5 +118,11 @@ func TestBackendURLsDefaultToLocalhost(t *testing.T) {
 	}
 	if got := cfg.BackendTCPAddr(); got != "localhost:9090" {
 		t.Errorf("BackendTCPAddr = %q, want localhost:9090", got)
+	}
+	if got := cfg.BackendUDPAddr(); got != "localhost:9091" {
+		t.Errorf("BackendUDPAddr = %q, want localhost:9091", got)
+	}
+	if got := cfg.BackendWSURL(); got != "ws://localhost:8080/ws" {
+		t.Errorf("BackendWSURL = %q, want ws://localhost:8080/ws", got)
 	}
 }
