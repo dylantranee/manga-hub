@@ -107,15 +107,28 @@ func (s *TCPServer) Run(ctx context.Context) error {
 		ln.Close()
 	}()
 
+	var backoff time.Duration
 	for {
 		conn, err := ln.Accept()
 		if err != nil {
 			if ctx.Err() != nil || errors.Is(err, net.ErrClosed) {
 				break
 			}
-			s.log.Warn("tcp accept", "err", err)
+			// Temporary failure (for example out of file descriptors): back
+			// off like net/http, 5ms doubling up to 1s, so it does not spin.
+			if backoff == 0 {
+				backoff = 5 * time.Millisecond
+			} else {
+				backoff = min(2*backoff, time.Second)
+			}
+			s.log.Warn("tcp accept, retrying", "err", err, "backoff", backoff)
+			select {
+			case <-ctx.Done():
+			case <-time.After(backoff):
+			}
 			continue
 		}
+		backoff = 0
 		s.mu.Lock()
 		s.conns[conn] = struct{}{}
 		s.mu.Unlock()
