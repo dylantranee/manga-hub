@@ -57,7 +57,9 @@ func NewLibrary(d Deps) *Library {
 		AddButton("Cancel", func() { d.Focus(l.table) }).
 		SetHorizontal(true)
 	l.form.SetCancelFunc(func() { d.Focus(l.table) })
-	l.form.SetBorder(true).SetTitle(" Edit progress ")
+	// Form pads 1 row top and bottom by default, which leaves no room inside
+	// the 3-row slot below.
+	l.form.SetBorder(true).SetTitle(" Edit progress ").SetBorderPadding(0, 0, 1, 1)
 
 	l.root = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(l.table, 0, 1, true).
