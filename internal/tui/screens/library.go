@@ -143,7 +143,11 @@ func (l *Library) render() {
 		l.table.SetCell(r, 3, tview.NewTableCell(strconv.Itoa(e.TotalChapters)).SetAlign(tview.AlignRight))
 		l.table.SetCell(r, 4, tview.NewTableCell(strconv.Itoa(e.Version)).SetAlign(tview.AlignRight))
 	}
-	if n := l.table.GetRowCount(); n > 1 {
+	// tview loops forever moving the selection when no row is selectable, so
+	// a table with only the header row is not selectable at all.
+	n := l.table.GetRowCount()
+	l.table.SetSelectable(n > 1, false)
+	if n > 1 {
 		l.table.Select(min(max(row, 1), n-1), 0)
 	}
 }
