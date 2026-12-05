@@ -71,6 +71,55 @@ func (uc *Library) List(ctx context.Context, userID string) ([]EntryView, error)
 	return out, nil
 }
 
+// Progress is a progress update request. An empty Status keeps the current one.
+type Progress struct {
+	UserID          string
+	MangaID         string
+	Chapter         int
+	Status          domain.Status
+	OriginSessionID string // X-Session-ID of the updating session, "" if none
+}
+
+// UpdateProgress checks that the entry exists and that the chapter is within
+// the catalog's count, commits the change (version + 1), and only then
+// publishes ProgressUpdated. Nothing is published when validation or the
+// write fails; a publish error is logged and does not fail the update.
+func (uc *Library) UpdateProgress(ctx context.Context, p Progress) (EntryView, error) {
+	if p.Status != "" && !p.Status.Valid() {
+		return EntryView{}, domain.ErrInvalidStatus
+	}
+	current, err := uc.repo.Get(ctx, p.UserID, p.MangaID)
+	if err != nil {
+		return EntryView{}, err
+	}
+	if p.Status == "" {
+		p.Status = current.Status
+	}
+	m, err := uc.catalog.GetManga(ctx, p.MangaID)
+	if err != nil {
+		return EntryView{}, err
+	}
+	if err := domain.ValidateChapter(p.Chapter, m.TotalChapters); err != nil {
+		return EntryView{}, err
+	}
+	e, err := uc.repo.UpdateProgress(ctx, p.UserID, p.MangaID, p.Chapter, p.Status)
+	if err != nil {
+		return EntryView{}, err
+	}
+	ev := domain.ProgressUpdated{
+		UserID:          e.UserID,
+		MangaID:         e.MangaID,
+		Chapter:         e.CurrentChapter,
+		Status:          e.Status,
+		Version:         e.Version,
+		OriginSessionID: p.OriginSessionID,
+	}
+	if err := uc.publisher.PublishProgress(ctx, ev); err != nil {
+		uc.log.Warn("progress publish failed", "user_id", e.UserID, "manga_id", e.MangaID, "version", e.Version, "err", err)
+	}
+	return view(e, m), nil
+}
+
 func view(e domain.Entry, m catalogdomain.Manga) EntryView {
 	return EntryView{Entry: e, Title: m.Title, TotalChapters: m.TotalChapters}
 }

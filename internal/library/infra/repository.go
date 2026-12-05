@@ -83,6 +83,34 @@ func (r *Repository) List(ctx context.Context, userID string) ([]domain.Entry, e
 	return out, nil
 }
 
+// Get returns domain.ErrEntryNotFound when userID has no entry for mangaID.
+func (r *Repository) Get(ctx context.Context, userID, mangaID string) (domain.Entry, error) {
+	row := r.db.QueryRowContext(ctx,
+		`SELECT `+entryColumns+` FROM user_library WHERE user_id = ? AND manga_id = ?`, userID, mangaID)
+	return entryOrNotFound(row)
+}
+
+// UpdateProgress writes chapter and status and increments version in one
+// UPDATE ... RETURNING, so concurrent updates each get a distinct version.
+func (r *Repository) UpdateProgress(ctx context.Context, userID, mangaID string, chapter int, status domain.Status) (domain.Entry, error) {
+	row := r.db.QueryRowContext(ctx,
+		`UPDATE user_library SET current_chapter = ?, status = ?, version = version + 1, updated_at = ?
+		 WHERE user_id = ? AND manga_id = ? RETURNING `+entryColumns,
+		chapter, string(status), now().Format(time.RFC3339), userID, mangaID)
+	return entryOrNotFound(row)
+}
+
+func entryOrNotFound(row *sql.Row) (domain.Entry, error) {
+	e, err := scanEntry(row)
+	if errors.Is(err, sql.ErrNoRows) {
+		return domain.Entry{}, domain.ErrEntryNotFound
+	}
+	if err != nil {
+		return domain.Entry{}, fmt.Errorf("library: entry: %w", err)
+	}
+	return e, nil
+}
+
 type scanner interface {
 	Scan(dest ...any) error
 }

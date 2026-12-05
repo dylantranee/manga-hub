@@ -75,6 +75,33 @@ func RegisterRoutes(r gin.IRoutes, requireUser gin.HandlerFunc, uc *app.Library)
 		}
 		c.JSON(http.StatusCreated, gin.H{"entry": toJSON(v)})
 	})
+	r.PUT("/api/library/:mangaId/progress", requireUser, func(c *gin.Context) {
+		var req struct {
+			CurrentChapter *int   `json:"current_chapter"`
+			Status         string `json:"status"`
+		}
+		if err := httpx.DecodeJSON(c, &req); err != nil {
+			httpx.Error(c, http.StatusBadRequest, "invalid_body", err.Error())
+			return
+		}
+		if req.CurrentChapter == nil {
+			httpx.Error(c, http.StatusBadRequest, "invalid_body", "current_chapter is required")
+			return
+		}
+		claims, _ := identitytransport.ClaimsFrom(c)
+		v, err := uc.UpdateProgress(c.Request.Context(), app.Progress{
+			UserID:          claims.UserID,
+			MangaID:         c.Param("mangaId"),
+			Chapter:         *req.CurrentChapter,
+			Status:          domain.Status(req.Status),
+			OriginSessionID: c.GetHeader("X-Session-ID"),
+		})
+		if err != nil {
+			writeError(c, err)
+			return
+		}
+		c.JSON(http.StatusOK, gin.H{"entry": toJSON(v)})
+	})
 }
 
 // writeError maps library and catalog errors to the contract's statuses.
@@ -82,8 +109,12 @@ func writeError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, domain.ErrInvalidStatus):
 		httpx.Error(c, http.StatusBadRequest, "invalid_status", "status must be plan-to-read, reading or completed")
+	case errors.Is(err, domain.ErrInvalidChapter):
+		httpx.Error(c, http.StatusBadRequest, "invalid_chapter", err.Error())
 	case errors.Is(err, domain.ErrAlreadyInLibrary):
 		httpx.Error(c, http.StatusConflict, "already_in_library", "manga already in library")
+	case errors.Is(err, domain.ErrEntryNotFound):
+		httpx.Error(c, http.StatusNotFound, "entry_not_found", "manga not in your library")
 	default:
 		catalogtransport.WriteCatalogError(c, err)
 	}
