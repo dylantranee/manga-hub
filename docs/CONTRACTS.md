@@ -23,8 +23,9 @@ All addresses come from environment variables (see `.env.example`). Never hardco
 | `CATALOG_DB_PATH` | `./var/catalog.db` | catalog (`manga`) |
 | `SEED_PATH` | `./data/seed.json` | catalog, imported only when `manga` is empty |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | `admin`, none | backend; seeds the admin account at startup if no account has that username (case-insensitive) and never changes an existing one. Skipped with a warning when the password is empty or the username belongs to a non-admin account. A username or password that breaks the register rules stops the backend at startup |
+| `BACKEND_HOST` | `localhost` | tui; HTTP base URL is `http://BACKEND_HOST:<HTTP_ADDR port>`, TCP sync dials `BACKEND_HOST:<TCP_ADDR port>` |
 
-The TUI reads the backend host and the same port variables.
+The TUI reads `BACKEND_HOST` and the same port variables.
 
 ## Identity
 
