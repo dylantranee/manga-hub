@@ -56,6 +56,7 @@ func (r *Repository) Add(ctx context.Context, e domain.Entry) (domain.Entry, err
 		if errors.As(err, &se) && se.ExtendedCode == sqlite3.ErrConstraintPrimaryKey {
 			return domain.Entry{}, domain.ErrAlreadyInLibrary
 		}
+		// A foreign-key failure (no users row) stays a 500: the user comes from a verified token, and accounts are never deleted.
 		return domain.Entry{}, fmt.Errorf("library: insert entry: %w", err)
 	}
 	return e, nil
