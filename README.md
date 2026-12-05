@@ -8,11 +8,11 @@ Team: Van Tran (@dylantranee), Khoi Nguyen (@enemkayy).
 
 ## Prerequisites
 
-- Go 1.25 or later
+- Go 1.26 or later (required by grpc-go v1.85; with the default `GOTOOLCHAIN=auto`, an older Go downloads 1.26 automatically)
 - A C toolchain for CGO (required by `mattn/go-sqlite3`)
   - macOS: Xcode Command Line Tools (`xcode-select --install`)
   - Windows: MSYS2 with the MinGW-w64 GCC toolchain, `gcc` on `PATH`, and `CGO_ENABLED=1`
-- `protoc` with `protoc-gen-go` and `protoc-gen-go-grpc` (only needed to regenerate stubs)
+- `protoc` with `protoc-gen-go` and `protoc-gen-go-grpc` (only to regenerate stubs: `go generate ./proto`)
 - Redis 7+ (optional, for the F07 cache)
 
 ## Configuration
@@ -41,7 +41,7 @@ go run ./cmd/tui       # terminal client (open a second one for multi-client dem
 
 ## Demo accounts
 
-TBD
+TBD. Until login exists, `go run ./tools/devtoken -user alice` prints a test token (see [docs/CONTRACTS.md](docs/CONTRACTS.md)).
 
 ## Tests
 

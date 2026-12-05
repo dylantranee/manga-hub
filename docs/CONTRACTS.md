@@ -2,7 +2,7 @@
 
 The shared reference for everything that crosses a process or ownership boundary. If you need to change something here, change this file in the same PR and say so in the PR description.
 
-Status: **draft**. The Go interface signatures in the last section are finalized in the contracts PR (06 Dec); the wire formats below are stable.
+Status: **stable**. Wire formats and Go integration points below are what the code implements.
 
 ## Configuration
 
@@ -18,9 +18,10 @@ All addresses come from environment variables (see `.env.example`). Never hardco
 | `GRPC_TIMEOUT` | `2s` | backend, deadline on every catalog call |
 | `REDIS_ADDR` | `localhost:6379` | backend |
 | `CACHE_TTL` | `30s` | backend |
-| `JWT_SECRET`, `JWT_TTL` | none, `24h` | backend |
+| `JWT_SECRET`, `JWT_TTL` | none (required), `24h` | backend |
+| `BACKEND_HOST` | `localhost` | TUI |
 
-The TUI reads the backend host and the same port variables.
+The TUI reads `BACKEND_HOST` plus the ports from the same `*_ADDR` variables (`config.Client`: `HTTPBaseURL()`, `WebSocketURL()`, `TCPAddress()`, `UDPAddress()`).
 
 ## Identity
 
@@ -58,6 +59,10 @@ Errors use one envelope and these statuses:
 | 404 | unknown manga or library entry |
 | 409 | username taken, manga already in library |
 | 503 | catalog unavailable or deadline exceeded |
+
+Write errors with `httpx.Abort(c, status, code, message)` from `internal/platform/httpx` so every endpoint uses this envelope.
+
+Release endpoint: body empty (release the next chapter) or `{"total_chapters": N}`. Response `200 {"manga": {...}}`. Errors: `invalid_input` 400, `invalid_release` 400 (N not greater than the current count), `manga_not_found` 404, `catalog_unavailable` 503.
 
 Library status values: `plan-to-read`, `reading`, `completed`.
 
@@ -145,12 +150,15 @@ The backend sets a `GRPC_TIMEOUT` deadline on every call and maps statuses:
 | `InvalidArgument` | 400 |
 | `Unavailable`, `DeadlineExceeded` | 503 |
 
-## Integration points for partner code (draft, finalized 06 Dec)
+## Integration points for partner code
 
-Placeholder implementations ship with the contracts PR so the app runs before the partner's code lands; partner PRs replace them.
+Every placeholder file starts with a `// PLACEHOLDER:` comment. Replace the placeholder, keep the exported names below, and delete the comment.
+
+### Notification (UDP)
+
+The port, in `internal/catalog/domain/manga.go`:
 
 ```go
-// internal/catalog/domain: event and port, consumed by the backend release use case.
 type ChapterReleased struct {
     MangaID       string
     Title         string
@@ -160,21 +168,57 @@ type ChapterReleased struct {
 type ChapterNotifier interface {
     NotifyChapterReleased(ctx context.Context, ev ChapterReleased) error
 }
-// Implemented by internal/notification (UDP). Called only after UpdateChapters succeeds.
 ```
 
+- `catalog/app.Releaser` calls it once, only after `UpdateChapters` succeeded. A returned error is logged and does not fail the release (best-effort). Do not block for long inside it: it runs on the HTTP request.
+- Placeholder to replace: `internal/notification/infra/placeholder.go` (`LogNotifier`).
+- Wiring to edit: `cmd/backend/main.go`, the block marked "Notification context". Build your notifier there, start your UDP server with the `ctx` that is cancelled on shutdown, and pass the notifier to `NewReleaser`. Verify subscribe tokens with the `tokens` value (`identity/domain.TokenVerifier`).
+
+### Discussion (WebSocket)
+
+- Keep the signature in `internal/discussion/transport/routes.go`:
+
 ```go
-// internal/discussion/transport: mounted by cmd/backend behind the shared JWT middleware.
 func RegisterRoutes(r gin.IRoutes, requireUser gin.HandlerFunc)
 ```
 
+- `requireUser` already returns 401 for a missing or invalid token before your handler runs. Get the user with `identitytransport.PrincipalFrom(c)` (`internal/identity/transport`).
+- Wiring: `cmd/backend/main.go`, the line marked "Discussion context".
+
+### TUI screens
+
+From `internal/tui/screen.go`:
+
 ```go
-// internal/tui: every screen implements this and is registered with the shell.
 type Screen interface {
-    Name() string
+    Name() string            // page name and menu label
     Root() tview.Primitive
-    OnShow()
+    OnShow()                 // UI goroutine, each time the screen is shown
+}
+
+type SessionAware interface { // optional
+    OnLogin(s Session)       // UI goroutine; start WS/UDP goroutines here, do not block
+    OnLogout()               // UI goroutine; close connections
 }
 ```
 
-Network goroutines must never touch tview widgets directly. They hand changes to the UI goroutine with `app.QueueUpdateDraw(func() { ... })`.
+- Placeholders to replace: `internal/tui/screens/{discussion,notifications,status}/placeholder.go`. Keep `New(env *tui.Env) tui.Screen` and the `Name` constant.
+- `Env` gives you `Config` (server addresses), `Log` (writes to `var/tui-<pid>.log`; never print to the terminal), `Session()`, `Navigate(name)`, `Notify(format, args...)` and `Post(func())`.
+- Threading rule: network goroutines must change widgets only through `env.Post(func() { ... })` (it wraps `app.QueueUpdateDraw`). Never call `Post` from the UI goroutine (input handlers, `OnShow`, `OnLogin`): it waits for the UI loop and deadlocks. `Notify` is safe from anywhere.
+
+### Testing before login exists
+
+`tools/devtoken` prints a token signed with your `JWT_SECRET`:
+
+```sh
+go run ./tools/devtoken -user alice            # normal user
+go run ./tools/devtoken -user admin -admin     # admin, for the release endpoint
+MANGAHUB_DEV_TOKEN=$(go run ./tools/devtoken -user bob) go run ./cmd/tui   # TUI starts logged in
+```
+
+Trigger a release (catalog must be running once step 3 lands; until then it returns 503):
+
+```sh
+curl -X POST -H "Authorization: Bearer $(go run ./tools/devtoken -user admin -admin)" \
+  http://localhost:8080/api/admin/manga/one-piece/release
+```
