@@ -50,9 +50,9 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 | F03-6 | Set `current_chapter` to -1 and to `total_chapters + 1` | 400 `invalid_chapter`, nothing saved, no TCP event | planned: router | yes |
 | F03-7 | Two TUIs logged in as the same user; A updates chapter | B shows the new chapter without refresh or polling | `TestTCPPublishReachesEverySessionOfTheUser`, `TestTCPBackToBackEventsArriveAsSeparateLines`; planned: manual (two TUIs) | yes |
 | F03-8 | User C connected while A updates | C receives nothing | `TestTCPPublishNeverReachesOtherUsers` | yes |
-| F03-9 | Session that made the update (`X-Session-ID`) | Not echoed back to itself | `TestTCPPublishSkipsOriginSession` | |
+| F03-9 | Session that made the update (`X-Session-ID`) | Not echoed back to itself | publisher seam: `TestTCPPublishSkipsOriginSession`; planned: PUT X-Session-ID path (library PR) | |
 | F03-10 | TCP client sends nothing for 5s, or a bad token | Server closes; bad token gets `auth_error` | `TestTCPAuthBadTokenGetsAuthErrorThenClosed`, `TestTCPAuthTokenSignedWithOtherSecretGetsAuthError`, `TestTCPSilentClientClosedAfterAuthTimeout` | |
-| F03-11 | One session disconnects, A updates again | Remaining sessions still receive; server keeps running | `TestTCPDisconnectedSessionDoesNotStopDelivery`, `TestTCPSlowSessionDoesNotBlockPublishOrOthers` | |
+| F03-11 | One session disconnects, A updates again | Remaining sessions still receive; server keeps running | `TestTCPDisconnectedSessionDoesNotStopDelivery`, `TestTCPSlowSessionDoesNotBlockPublishOrOthers`, `TestTCPSessionThatStopsReadingIsClosedAfterWriteTimeout` | |
 | F03-12 | Client receives an event with a `version` not newer than shown | Ignored | planned: TUI unit | |
 | F03-13 | DB write fails | No TCP event is pushed | planned: app use case | |
 
