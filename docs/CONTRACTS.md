@@ -105,6 +105,8 @@ Authorization: Bearer <admin jwt>
 
 - Framing: one JSON object per line, terminated by `\n`. TCP is a byte stream, so readers must split on newlines (for example `bufio.Scanner`), not on `Read` boundaries.
 - The first client message must authenticate within 5 seconds, otherwise the server closes the connection.
+- A first message that is not a valid `auth` object closes the connection without a reply.
+- Token expiry is checked only at auth: an open session keeps receiving events until it disconnects.
 
 ```json
 {"type":"auth","token":"<jwt>"}
