@@ -22,3 +22,6 @@ report/**/*.toc
 report/**/*.synctex.gz
 report/**/*.fls
 report/**/*.fdb_latexmk
+
+# Claude Code local state (agent worktrees, local settings)
+.claude/
