@@ -29,6 +29,21 @@ go run ./cmd/backend   # Gin HTTP + WebSocket, TCP sync, UDP notifications
 go run ./cmd/tui       # terminal client (open a second one for multi-client demos)
 ```
 
+### Catalog
+
+`cmd/catalog` opens `CATALOG_DB_PATH` (default `./var/catalog.db`), creates the `manga` table, and imports `SEED_PATH` (default `./data/seed.json`) only when the table is empty. Every RPC is logged with its method, arguments, status and duration. Delete the database file to re-import the seed.
+
+### Refresh the seed
+
+`data/seed.json` is committed. AniList gives no chapter count for ongoing series, so those (including `one-piece`) live in the hand-maintained `data/seed-overrides.json` with an approximate `total_chapters`; an override replaces a fetched record with the same `id`.
+
+```sh
+go run ./cmd/seed -out data/seed.json -count 50   # fetch popular manga from AniList, then merge overrides
+go run ./cmd/seed -overrides-only                 # after editing overrides: re-merge into seed.json, no network
+```
+
+The output is sorted by `id`. Delete `CATALOG_DB_PATH` afterwards so the catalog re-imports it.
+
 ## Ports
 
 | Service | Default |

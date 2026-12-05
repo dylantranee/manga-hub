@@ -1,0 +1,20 @@
+[
+  {
+    "id": "one-piece",
+    "title": "One Piece",
+    "author": "Eiichiro Oda",
+    "genres": ["Action", "Adventure"],
+    "status": "releasing",
+    "total_chapters": 1100,
+    "description": "Pirates."
+  },
+  {
+    "id": "berserk",
+    "title": "Berserk",
+    "author": "Kentarou Miura",
+    "genres": ["Action", "Drama"],
+    "status": "hiatus",
+    "total_chapters": 380,
+    "description": "Struggler."
+  }
+]
