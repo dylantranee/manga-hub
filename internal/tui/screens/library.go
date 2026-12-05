@@ -132,6 +132,9 @@ func (l *Library) render() {
 	for c, h := range []string{"Title", "Status", "Chapter", "Total", "Version"} {
 		l.table.SetCell(0, c, tview.NewTableCell(h).SetTextColor(tcell.ColorYellow).SetSelectable(false))
 	}
+	// Title takes the spare width even with no entries, so the headers sit
+	// where they will be once rows arrive.
+	l.table.GetCell(0, 0).SetExpansion(1)
 	for i, e := range l.model.Entries() {
 		r := i + 1
 		l.table.SetCell(r, 0, tview.NewTableCell(tview.Escape(e.Title)).SetExpansion(1))
