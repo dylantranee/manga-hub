@@ -28,6 +28,12 @@ func (uc *ReleaseChapters) Release(ctx context.Context, id string, total int) (d
 	if err != nil {
 		return domain.Manga{}, err
 	}
+	if uc.cache != nil {
+		if err := uc.cache.Delete(ctx, m.ID); err != nil {
+			// The stale copy expires after CACHE_TTL; the release has succeeded.
+			uc.log.Warn("manga cache invalidation failed", "manga_id", m.ID, "err", err)
+		}
+	}
 	ev := domain.ChapterReleased{MangaID: m.ID, Title: m.Title, TotalChapters: m.TotalChapters}
 	if err := uc.notifier.NotifyChapterReleased(ctx, ev); err != nil {
 		// Notifications are best-effort: the release itself has succeeded.

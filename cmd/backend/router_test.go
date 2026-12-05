@@ -763,6 +763,27 @@ func TestDetailsCachedInRedis(t *testing.T) {
 	}
 }
 
+func TestReleaseInvalidatesCachedDetails(t *testing.T) {
+	h := newHarness(t, harnessOpts{Cache: redisCache(t)})
+	tok := h.token(t, false)
+
+	h.do("GET", "/api/manga/one-piece", tok, "") // MISS, now cached
+	if rec := h.do("GET", "/api/manga/one-piece", tok, ""); rec.Header().Get("X-Cache") != "HIT" {
+		t.Fatalf("before release: X-Cache=%q, want HIT", rec.Header().Get("X-Cache"))
+	}
+	if rec := h.do("POST", releasePath, h.token(t, true), `{"total_chapters":1101}`); rec.Code != http.StatusOK {
+		t.Fatalf("release: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec := h.do("GET", "/api/manga/one-piece", tok, "")
+	if rec.Code != http.StatusOK || rec.Header().Get("X-Cache") != "MISS" {
+		t.Fatalf("after release: %d X-Cache=%q, want 200 MISS", rec.Code, rec.Header().Get("X-Cache"))
+	}
+	if !strings.Contains(rec.Body.String(), `"total_chapters":1101`) {
+		t.Fatalf("after release: body %s, want total_chapters 1101", rec.Body.String())
+	}
+}
+
 func TestDiscoveryRoutesRequireToken(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	for _, path := range []string{"/api/manga?q=one", "/api/manga/one-piece"} {
