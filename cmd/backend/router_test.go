@@ -510,6 +510,18 @@ func TestAdminSeedNeverOverwritesExistingUser(t *testing.T) {
 	}
 }
 
+func TestAuthRejectsBodyOverOneMiB(t *testing.T) {
+	h := newHarness(t, nil)
+	// Valid JSON just over 1 MiB (1<<20 bytes).
+	huge := `{"username":"alice","password":"` + strings.Repeat("p", 1<<20) + `"}`
+	for _, path := range []string{"/api/auth/register", "/api/auth/login"} {
+		rec := h.do("POST", path, "", huge)
+		if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "invalid_body" {
+			t.Fatalf("%s: got %d %s, want 400 invalid_body", path, rec.Code, rec.Body.String())
+		}
+	}
+}
+
 func TestLoginRejectsInvalidBody(t *testing.T) {
 	h := newHarness(t, nil)
 	cases := map[string]struct{ body, code string }{

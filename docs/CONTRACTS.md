@@ -85,7 +85,7 @@ A user object is `{"id":"u_...","username":"alice","is_admin":false}`. A manga o
 | `POST /api/library` `{"manga_id":"one-piece","status":"reading"}` (`status` optional, default `plan-to-read`) | 201 `{"entry":{...}}` with `current_chapter` 0 and `version` 1 | 400 `invalid_status`, 404 `manga_not_found`, 409 `already_in_library`, 503 `catalog_unavailable` |
 | `PUT /api/library/:mangaId/progress` `{"current_chapter":25,"status":"reading"}`, optional header `X-Session-ID` | 200 `{"entry":{...}}`, `version` increased by 1 | 400 `invalid_chapter` (outside 0..`total_chapters`) or `invalid_status`, 404 `entry_not_found` (not in library), 503 `catalog_unavailable` |
 
-A body that is not exactly one JSON object is 400 `invalid_body`. The user is always the token's subject; a `user_id` in a body is ignored.
+A body that is not exactly one JSON object, or is larger than 1 MiB, is 400 `invalid_body`. The user is always the token's subject; a `user_id` in a body is ignored.
 
 Request bodies must be exactly one JSON object; trailing data is a 400.
 
@@ -252,7 +252,7 @@ type ProgressPublisher interface {
 
 SQLite (`internal/platform/sqlite`): `Open(path)` creates the parent directory and enforces foreign keys. Each context creates its own tables from its `infra` package; `cmd/backend` creates identity's `users` before library's `user_library`, which references it.
 
-HTTP helpers (`internal/platform/httpx`): `Error(c, status, code, message)` writes the error envelope; `DecodeJSON(c, &v)` decodes one JSON object and rejects trailing data.
+HTTP helpers (`internal/platform/httpx`): `Error(c, status, code, message)` writes the error envelope; `DecodeJSON(c, &v)` decodes one JSON object and rejects trailing data and bodies over 1 MiB.
 
 TUI (`internal/tui`): every screen implements `Screen` and is registered with the shell.
 
