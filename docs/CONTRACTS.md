@@ -6,7 +6,7 @@ Status: **stable**. Wire formats and the Go integration points below are fixed; 
 
 ## Configuration
 
-All addresses come from environment variables (see `.env.example`). Never hardcode them outside `internal/platform/config`.
+All addresses come from environment variables (see `.env.example`). Never hardcode them outside `internal/platform/config`. Each program first calls `config.LoadDotEnv(".env")`, which loads `KEY=VALUE` lines from `.env` in the working directory without overriding variables already set; a missing file is ignored and a malformed line stops startup.
 
 | Variable | Default | Used by |
 |---|---|---|
