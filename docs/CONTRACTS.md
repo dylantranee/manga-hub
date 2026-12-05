@@ -94,9 +94,9 @@ Admin release:
 ```
 POST /api/admin/manga/one-piece/release
 Authorization: Bearer <admin jwt>
-{"total_chapters": 1101}
+{"total_chapters": 1201}
 
-200 {"manga": {"id":"one-piece","title":"One Piece","author":"...","genres":["..."],"status":"...","total_chapters":1101,"description":"..."}}
+200 {"manga": {"id":"one-piece","title":"One Piece","author":"...","genres":["..."],"status":"...","total_chapters":1201,"description":"..."}}
 ```
 
 `total_chapters` must be a positive integer no larger than 2147483647, the proto `int32` range (400 `invalid_chapter`); the catalog rejects a count not greater than the current one (400 `invalid_argument`). Order: verify token, check admin (403), validate body, gRPC `UpdateChapters`, then `ChapterNotifier`. A notifier failure is logged and does not fail the release.
