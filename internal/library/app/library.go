@@ -2,6 +2,7 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 
 	catalogdomain "github.com/dylantranee/manga-hub/internal/catalog/domain"
@@ -54,7 +55,8 @@ func (uc *Library) Add(ctx context.Context, userID, mangaID string, status domai
 // List returns userID's entries with their titles and chapter counts. It looks
 // each entry up in the catalog (libraries are small), so it fails with the
 // catalog's error when the catalog is unavailable rather than return entries
-// without the fields the client needs.
+// without the fields the client needs. An entry whose manga the catalog no
+// longer has is still listed, with an empty title and 0 chapters, and logged.
 func (uc *Library) List(ctx context.Context, userID string) ([]EntryView, error) {
 	entries, err := uc.repo.List(ctx, userID)
 	if err != nil {
@@ -63,6 +65,11 @@ func (uc *Library) List(ctx context.Context, userID string) ([]EntryView, error)
 	out := make([]EntryView, 0, len(entries))
 	for _, e := range entries {
 		m, err := uc.catalog.GetManga(ctx, e.MangaID)
+		if errors.Is(err, catalogdomain.ErrNotFound) {
+			uc.log.Warn("library entry's manga not in catalog", "user_id", userID, "manga_id", e.MangaID)
+			out = append(out, EntryView{Entry: e})
+			continue
+		}
 		if err != nil {
 			return nil, err
 		}

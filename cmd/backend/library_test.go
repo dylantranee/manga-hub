@@ -116,6 +116,31 @@ func TestLibraryAddReturns201AndAppearsInList(t *testing.T) {
 	}
 }
 
+func TestLibraryListKeepsEntryWhoseMangaLeftTheCatalog(t *testing.T) {
+	var logs bytes.Buffer
+	h := newHarness(t, harnessOpts{Logs: &logs})
+	tok, _ := h.signUp(t, "alice")
+	for _, body := range []string{`{"manga_id":"one-piece"}`, `{"manga_id":"naruto"}`} {
+		if rec := h.do("POST", "/api/library", tok, body); rec.Code != http.StatusCreated {
+			t.Fatalf("add %s: %d %s", body, rec.Code, rec.Body.String())
+		}
+	}
+	h.catalog.mu.Lock()
+	delete(h.catalog.records, "naruto")
+	h.catalog.mu.Unlock()
+
+	want := []entryJSON{
+		{MangaID: "one-piece", Title: "One Piece", Status: "plan-to-read", TotalChapters: 1100, Version: 1},
+		{MangaID: "naruto", Title: "", Status: "plan-to-read", TotalChapters: 0, Version: 1},
+	}
+	if got := h.listLibrary(t, tok); len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
+		t.Fatalf("list = %+v, want %+v", got, want)
+	}
+	if !strings.Contains(logs.String(), "naruto") {
+		t.Fatalf("missing manga not logged; logs: %s", logs.String())
+	}
+}
+
 func TestLibraryAddRejectsDuplicate(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	tok, _ := h.signUp(t, "alice")
