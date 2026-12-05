@@ -13,6 +13,7 @@ import (
 
 	identitydomain "github.com/dylantranee/manga-hub/internal/identity/domain"
 	identityinfra "github.com/dylantranee/manga-hub/internal/identity/infra"
+	librarydomain "github.com/dylantranee/manga-hub/internal/library/domain"
 	"github.com/dylantranee/manga-hub/internal/sync/transport"
 )
 
@@ -205,5 +206,54 @@ func TestTCPSilentClientClosedAfterAuthTimeout(t *testing.T) {
 	c.expectClosed(2 * time.Second)
 	if elapsed := time.Since(start); elapsed < 150*time.Millisecond {
 		t.Fatalf("closed after %v, before the auth timeout", elapsed)
+	}
+}
+
+func publish(t *testing.T, srv *transport.TCPServer, ev librarydomain.ProgressUpdated) {
+	t.Helper()
+	if err := srv.PublishProgress(context.Background(), ev); err != nil {
+		t.Fatalf("publish: %v", err)
+	}
+}
+
+const onePiece25 = `{"type":"progress_updated","manga_id":"one-piece","chapter":25,"status":"reading","version":2}`
+
+func onePieceEvent(userID, origin string) librarydomain.ProgressUpdated {
+	return librarydomain.ProgressUpdated{
+		UserID: userID, MangaID: "one-piece", Chapter: 25,
+		Status: librarydomain.StatusReading, Version: 2, OriginSessionID: origin,
+	}
+}
+
+// F03-7
+func TestTCPPublishReachesEverySessionOfTheUser(t *testing.T) {
+	srv := startServer(t)
+	a, _ := login(t, srv, "u_1")
+	b, _ := login(t, srv, "u_1")
+
+	publish(t, srv, onePieceEvent("u_1", ""))
+
+	if got := a.readLine(); got != onePiece25 {
+		t.Fatalf("session A got %s, want %s", got, onePiece25)
+	}
+	if got := b.readLine(); got != onePiece25 {
+		t.Fatalf("session B got %s, want %s", got, onePiece25)
+	}
+}
+
+func TestTCPBackToBackEventsArriveAsSeparateLines(t *testing.T) {
+	srv := startServer(t)
+	a, _ := login(t, srv, "u_1")
+
+	publish(t, srv, onePieceEvent("u_1", ""))
+	publish(t, srv, librarydomain.ProgressUpdated{
+		UserID: "u_1", MangaID: "naruto", Chapter: 700, Status: librarydomain.StatusCompleted, Version: 5,
+	})
+
+	if got := a.readLine(); got != onePiece25 {
+		t.Fatalf("first line = %s", got)
+	}
+	if got := a.readLine(); got != `{"type":"progress_updated","manga_id":"naruto","chapter":700,"status":"completed","version":5}` {
+		t.Fatalf("second line = %s", got)
 	}
 }

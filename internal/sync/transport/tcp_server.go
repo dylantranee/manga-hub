@@ -14,6 +14,7 @@ import (
 	"time"
 
 	identitydomain "github.com/dylantranee/manga-hub/internal/identity/domain"
+	librarydomain "github.com/dylantranee/manga-hub/internal/library/domain"
 )
 
 // Defaults for TCPServer's tunable fields.
@@ -33,11 +34,18 @@ type TCPServer struct {
 	verifier identitydomain.TokenVerifier
 	log      *slog.Logger
 
-	mu    sync.Mutex
-	ln    net.Listener
-	conns map[net.Conn]struct{}
-	wg    sync.WaitGroup
+	mu       sync.Mutex
+	ln       net.Listener
+	conns    map[net.Conn]struct{}
+	sessions map[string]*session
+	wg       sync.WaitGroup
 }
+
+var _ librarydomain.ProgressPublisher = (*TCPServer)(nil)
+
+// outboundBuffer is how many lines a session may have queued before it is
+// treated as too slow and dropped.
+const outboundBuffer = 64
 
 // NewTCPServer creates a server for addr; verifier checks auth tokens.
 func NewTCPServer(addr string, verifier identitydomain.TokenVerifier, log *slog.Logger) *TCPServer {
@@ -48,6 +56,7 @@ func NewTCPServer(addr string, verifier identitydomain.TokenVerifier, log *slog.
 		verifier:     verifier,
 		log:          log,
 		conns:        make(map[net.Conn]struct{}),
+		sessions:     make(map[string]*session),
 	}
 }
 
@@ -167,11 +176,114 @@ func (s *TCPServer) serve(conn net.Conn) {
 	}
 	_ = conn.SetReadDeadline(time.Time{})
 
-	sid := newSessionID()
-	s.writeLine(conn, authOK{Type: "auth_ok", UserID: claims.UserID, SessionID: sid})
+	sess := &session{
+		id:     newSessionID(),
+		userID: claims.UserID,
+		conn:   conn,
+		out:    make(chan []byte, outboundBuffer),
+		done:   make(chan struct{}),
+	}
+	// auth_ok is queued before the session is registered: it precedes every
+	// event, and once the client reads it the session already receives events.
+	ok, _ := json.Marshal(authOK{Type: "auth_ok", UserID: sess.userID, SessionID: sess.id})
+	sess.out <- append(ok, '\n')
+	s.mu.Lock()
+	s.sessions[sess.id] = sess
+	s.mu.Unlock()
+	s.log.Info("tcp session opened", "user_id", sess.userID, "session_id", sess.id)
 
+	s.wg.Add(1)
+	go func() {
+		defer s.wg.Done()
+		s.writeLoop(sess)
+	}()
+
+	// Clients send nothing after auth; reading only detects disconnects.
 	for sc.Scan() {
 	}
+	s.dropSession(sess)
+}
+
+// session is an authenticated connection. Only its writeLoop writes to conn.
+type session struct {
+	id     string
+	userID string
+	conn   net.Conn
+	out    chan []byte
+	done   chan struct{}
+	once   sync.Once
+}
+
+// writeLoop sends queued lines until the session is dropped. A failed or
+// timed-out write drops the session.
+func (s *TCPServer) writeLoop(sess *session) {
+	for {
+		select {
+		case <-sess.done:
+			return
+		case line := <-sess.out:
+			_ = sess.conn.SetWriteDeadline(time.Now().Add(s.WriteTimeout))
+			if _, err := sess.conn.Write(line); err != nil {
+				s.log.Warn("tcp write failed, dropping session", "session_id", sess.id, "err", err)
+				s.dropSession(sess)
+				return
+			}
+		}
+	}
+}
+
+// dropSession unregisters sess and closes its connection. Safe to call more than once.
+func (s *TCPServer) dropSession(sess *session) {
+	s.mu.Lock()
+	if s.sessions[sess.id] == sess {
+		delete(s.sessions, sess.id)
+	}
+	s.mu.Unlock()
+	sess.once.Do(func() {
+		close(sess.done)
+		sess.conn.Close()
+		s.log.Info("tcp session closed", "user_id", sess.userID, "session_id", sess.id)
+	})
+}
+
+type progressUpdated struct {
+	Type    string `json:"type"`
+	MangaID string `json:"manga_id"`
+	Chapter int    `json:"chapter"`
+	Status  string `json:"status"`
+	Version int    `json:"version"`
+}
+
+// PublishProgress queues progress_updated for every session of ev.UserID.
+// It never blocks on the network: a session whose queue is full is dropped.
+func (s *TCPServer) PublishProgress(_ context.Context, ev librarydomain.ProgressUpdated) error {
+	b, err := json.Marshal(progressUpdated{
+		Type:    "progress_updated",
+		MangaID: ev.MangaID,
+		Chapter: ev.Chapter,
+		Status:  string(ev.Status),
+		Version: ev.Version,
+	})
+	if err != nil {
+		return fmt.Errorf("encode progress_updated: %w", err)
+	}
+	line := append(b, '\n')
+
+	var slow []*session
+	s.mu.Lock()
+	for _, sess := range s.sessions {
+		select {
+		case sess.out <- line:
+		default:
+			slow = append(slow, sess)
+		}
+	}
+	s.mu.Unlock()
+	for _, sess := range slow {
+		s.log.Warn("tcp session too slow, dropping", "session_id", sess.id)
+		s.dropSession(sess)
+	}
+	return nil
 }
 
 func (s *TCPServer) writeLine(conn net.Conn, v any) error {
