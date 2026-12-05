@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 
 	"github.com/dylantranee/manga-hub/internal/tui"
@@ -40,23 +41,32 @@ func (q uiQueue) next(t *testing.T) {
 	}
 }
 
-// loadedLibrary shows the Library against a backend that returns entries
-// (a JSON array) and returns the header row as drawn.
-func loadedLibrary(t *testing.T, entries string) string {
+// showLibrary shows the Library against a backend that returns entries (a
+// JSON array), waits for the load, and returns it with the focused widget.
+func showLibrary(t *testing.T, entries string) (*screens.Library, tview.Primitive) {
 	t.Helper()
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = io.WriteString(w, `{"entries":`+entries+`}`)
 	}))
 	t.Cleanup(srv.Close)
 	ui := make(uiQueue, 1)
+	var focused tview.Primitive
 	lib := screens.NewLibrary(screens.Deps{
 		API:      api.New(srv.URL, tui.NewSession(), 5*time.Second),
 		Dispatch: ui,
-		Focus:    func(tview.Primitive) {},
+		Focus:    func(p tview.Primitive) { focused = p },
 		Guard:    &tui.Guard{},
 	})
 	lib.OnShow()
 	ui.next(t)
+	return lib, focused
+}
+
+// loadedLibrary shows the Library with entries and returns the header row
+// as drawn.
+func loadedLibrary(t *testing.T, entries string) string {
+	t.Helper()
+	lib, _ := showLibrary(t, entries)
 	text := draw(t, lib.Root())
 	for _, line := range strings.Split(text, "\n") {
 		if strings.Contains(line, "Title") && strings.Contains(line, "Version") {
@@ -74,5 +84,38 @@ func TestEmptyLibraryHeadersSpanTheTable(t *testing.T) {
 	// header sits at the right edge of the 120-column screen.
 	if i := strings.Index(header, "Version"); i < 100 {
 		t.Errorf("Version header at column %d, want >= 100:\n%s", i, header)
+	}
+}
+
+func TestKeysInEmptyLibraryDoNotHang(t *testing.T) {
+	lib, focused := showLibrary(t, `[]`)
+	draw(t, lib.Root()) // the screen is drawn before the user presses anything
+
+	for _, k := range []tcell.Key{tcell.KeyDown, tcell.KeyUp, tcell.KeyHome, tcell.KeyEnd,
+		tcell.KeyPgDn, tcell.KeyPgUp, tcell.KeyEnter} {
+		done := make(chan struct{})
+		go func() {
+			press(focused, k)
+			close(done)
+		}()
+		select {
+		case <-done:
+		case <-time.After(2 * time.Second):
+			t.Fatalf("%s in an empty library hung the UI", tcell.KeyNames[k])
+		}
+	}
+	if text := draw(t, lib.Root()); !strings.Contains(text, "Your library is empty") {
+		t.Errorf("empty-library message gone; screen:\n%s", text)
+	}
+}
+
+func TestEnterOnALibraryRowOpensItsEditor(t *testing.T) {
+	lib, focused := showLibrary(t, `[{"manga_id":"one-piece","title":"One Piece","status":"reading","current_chapter":5,"total_chapters":1200,"version":1}]`)
+	draw(t, lib.Root())
+
+	press(focused, tcell.KeyEnter)
+
+	if text := draw(t, lib.Root()); !strings.Contains(text, "Edit progress: One Piece") {
+		t.Errorf("editor not opened for the row; screen:\n%s", text)
 	}
 }
