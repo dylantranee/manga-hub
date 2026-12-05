@@ -44,7 +44,7 @@ var quiet = slog.New(slog.NewTextHandler(io.Discard, nil))
 func TestReleaseNotifiesAfterCatalogAcceptsIt(t *testing.T) {
 	n := &fakeNotifier{}
 	cat := &fakeCatalog{}
-	uc := app.NewReleaseChapters(cat, n, quiet)
+	uc := app.NewReleaseChapters(cat, n, nil, quiet)
 
 	m, err := uc.Release(context.Background(), "ONE-PIECE", 1101)
 	if err != nil {
@@ -65,7 +65,7 @@ func TestReleaseNotifiesAfterCatalogAcceptsIt(t *testing.T) {
 func TestReleaseDoesNotNotifyWhenCatalogRejects(t *testing.T) {
 	for _, catErr := range []error{domain.ErrNotFound, domain.ErrInvalidArgument, domain.ErrUnavailable} {
 		n := &fakeNotifier{}
-		uc := app.NewReleaseChapters(&fakeCatalog{err: catErr}, n, quiet)
+		uc := app.NewReleaseChapters(&fakeCatalog{err: catErr}, n, nil, quiet)
 
 		if _, err := uc.Release(context.Background(), "one-piece", 1101); !errors.Is(err, catErr) {
 			t.Errorf("err = %v, want %v", err, catErr)
@@ -78,7 +78,7 @@ func TestReleaseDoesNotNotifyWhenCatalogRejects(t *testing.T) {
 
 func TestReleaseSucceedsWhenNotifierFails(t *testing.T) {
 	n := &fakeNotifier{err: errors.New("udp down")}
-	uc := app.NewReleaseChapters(&fakeCatalog{}, n, quiet)
+	uc := app.NewReleaseChapters(&fakeCatalog{}, n, nil, quiet)
 
 	m, err := uc.Release(context.Background(), "one-piece", 1101)
 	if err != nil {

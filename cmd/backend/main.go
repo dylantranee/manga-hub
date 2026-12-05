@@ -69,6 +69,11 @@ func run(log *slog.Logger) error {
 		return err
 	}
 
+	// The Redis client also connects lazily: if Redis is down, details are
+	// served from the catalog with X-Cache: MISS and a logged warning.
+	cache := cataloginfra.NewRedisCache(cfg.RedisAddr, "manga:", cfg.CacheTTL)
+	defer cache.Close()
+
 	udp := notificationtransport.NewUDPServer(cfg.UDPAddr, tokens, log.With("component", "udp"))
 	// tcp implements library/domain.ProgressPublisher; the library routes take it in a later step.
 	tcp := synctransport.NewTCPServer(cfg.TCPAddr, tokens, log.With("component", "tcp"))
@@ -79,8 +84,8 @@ func run(log *slog.Logger) error {
 		Handler: newRouter(routerDeps{
 			Verifier:  tokens,
 			Accounts:  accounts,
-			Release:   catalogapp.NewReleaseChapters(catalog, udp, log),
-			Discovery: catalogapp.NewDiscovery(catalog),
+			Release:   catalogapp.NewReleaseChapters(catalog, udp, cache, log),
+			Discovery: catalogapp.NewDiscovery(catalog, cache, log),
 			Log:       log,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
