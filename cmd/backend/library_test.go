@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -383,6 +386,32 @@ func TestLibraryReturns503WhenCatalogUnavailable(t *testing.T) {
 	want := entryJSON{MangaID: "one-piece", Title: "One Piece", Status: "plan-to-read", TotalChapters: 1100, Version: 1}
 	if got := h.listLibrary(t, tok); len(got) != 1 || got[0] != want {
 		t.Fatalf("list = %+v, want [%+v]", got, want)
+	}
+}
+
+type failingPublisher struct{}
+
+func (failingPublisher) PublishProgress(context.Context, librarydomain.ProgressUpdated) error {
+	return errors.New("tcp down")
+}
+
+func TestLibraryProgressSucceedsWhenPublishFails(t *testing.T) {
+	var logs bytes.Buffer
+	h := newHarness(t, harnessOpts{Publisher: failingPublisher{}, Logs: &logs})
+	tok, _ := h.signUp(t, "alice")
+	if rec := h.do("POST", "/api/library", tok, `{"manga_id":"one-piece"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body.String())
+	}
+	rec := h.putProgress(tok, "one-piece", "", `{"current_chapter":7,"status":"reading"}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("put: %d %s, want 200", rec.Code, rec.Body.String())
+	}
+	want := entryJSON{MangaID: "one-piece", Title: "One Piece", Status: "reading", CurrentChapter: 7, TotalChapters: 1100, Version: 2}
+	if got := h.listLibrary(t, tok); len(got) != 1 || got[0] != want {
+		t.Fatalf("list = %+v, want [%+v]", got, want)
+	}
+	if !strings.Contains(logs.String(), "tcp down") {
+		t.Fatalf("publish error not logged; logs: %s", logs.String())
 	}
 }
 
