@@ -1,0 +1,24 @@
+# Course specification PDFs (kept local, not distributed)
+/*.pdf
+
+# Runtime data and secrets
+*.db
+*.db-*
+*.sqlite
+var/
+.env
+
+# Build output
+bin/
+
+# OS
+.DS_Store
+
+# LaTeX build artifacts
+report/**/*.aux
+report/**/*.log
+report/**/*.out
+report/**/*.toc
+report/**/*.synctex.gz
+report/**/*.fls
+report/**/*.fdb_latexmk
