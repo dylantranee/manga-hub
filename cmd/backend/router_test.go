@@ -42,6 +42,9 @@ type fakeCatalog struct {
 	getCalls int
 	gotLimit int
 	gotQuery string
+	// afterRead, if set, runs once after GetManga has read its record and
+	// before it returns, to interleave another request deterministically.
+	afterRead func()
 }
 
 func newFakeCatalog(err error) *fakeCatalog {
@@ -72,12 +75,18 @@ func (f *fakeCatalog) SearchManga(_ context.Context, query string, limit int) ([
 
 func (f *fakeCatalog) GetManga(_ context.Context, id string) (catalogdomain.Manga, error) {
 	f.mu.Lock()
-	defer f.mu.Unlock()
 	f.getCalls++
-	if f.err != nil {
-		return catalogdomain.Manga{}, f.err
-	}
 	m, ok := f.records[id]
+	err := f.err
+	hook := f.afterRead
+	f.afterRead = nil
+	f.mu.Unlock()
+	if hook != nil {
+		hook()
+	}
+	if err != nil {
+		return catalogdomain.Manga{}, err
+	}
 	if !ok {
 		return catalogdomain.Manga{}, catalogdomain.ErrNotFound
 	}
@@ -787,6 +796,26 @@ func TestReleaseInvalidatesCachedDetails(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `"total_chapters":1101`) {
 		t.Fatalf("after release: body %s, want total_chapters 1101", rec.Body.String())
+	}
+}
+
+func TestReleaseDuringDetailsReadDoesNotLeaveStaleCache(t *testing.T) {
+	h := newHarness(t, harnessOpts{Cache: redisCache(t)})
+	tok := h.token(t, false)
+	// The details request reads 1100 from the catalog, then the release to
+	// 1101 completes (and invalidates) before that request writes the cache.
+	h.catalog.afterRead = func() {
+		if rec := h.do("POST", releasePath, h.token(t, true), `{"total_chapters":1101}`); rec.Code != http.StatusOK {
+			t.Errorf("release: %d %s", rec.Code, rec.Body.String())
+		}
+	}
+	if rec := h.do("GET", "/api/manga/one-piece", tok, ""); rec.Code != http.StatusOK {
+		t.Fatalf("racing GET: %d %s", rec.Code, rec.Body.String())
+	}
+
+	rec := h.do("GET", "/api/manga/one-piece", tok, "")
+	if rec.Header().Get("X-Cache") != "MISS" || !strings.Contains(rec.Body.String(), `"total_chapters":1101`) {
+		t.Fatalf("after release: X-Cache=%q body %s, want MISS with total_chapters 1101", rec.Header().Get("X-Cache"), rec.Body.String())
 	}
 }
 

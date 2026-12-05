@@ -15,8 +15,15 @@ import (
 // request at most this much before it falls back to the catalog.
 const redisOpTimeout = 200 * time.Millisecond
 
+// tombstoneTTL is how long Delete blocks re-caching a record. It covers a
+// details request that read the catalog before a release and writes the
+// cache after it: that late Set finds the tombstone and is dropped.
+const tombstoneTTL = 2 * time.Second
+
 // RedisCache implements domain.MangaCache in Redis. Each record is stored as
-// JSON under keyPrefix+id (production uses "manga:") with a TTL.
+// JSON under keyPrefix+id (production uses "manga:") with a TTL. Delete leaves
+// an empty tombstone instead of removing the key, and Set only writes when
+// the key is absent (SET NX), so a stale write cannot follow an invalidation.
 type RedisCache struct {
 	rdb       *redis.Client
 	keyPrefix string
@@ -62,6 +69,9 @@ func (c *RedisCache) Get(ctx context.Context, id string) (domain.Manga, bool, er
 	if err != nil {
 		return domain.Manga{}, false, err
 	}
+	if len(raw) == 0 { // tombstone left by Delete
+		return domain.Manga{}, false, nil
+	}
 	var v cachedManga
 	if err := json.Unmarshal(raw, &v); err != nil {
 		return domain.Manga{}, false, err
@@ -82,11 +92,12 @@ func (c *RedisCache) Set(ctx context.Context, m domain.Manga) error {
 	}
 	ctx, cancel := context.WithTimeout(ctx, redisOpTimeout)
 	defer cancel()
-	return c.rdb.Set(ctx, c.keyPrefix+m.ID, raw, c.ttl).Err()
+	// NX: never overwrite a tombstone (or a fresher record).
+	return c.rdb.SetNX(ctx, c.keyPrefix+m.ID, raw, c.ttl).Err()
 }
 
 func (c *RedisCache) Delete(ctx context.Context, id string) error {
 	ctx, cancel := context.WithTimeout(ctx, redisOpTimeout)
 	defer cancel()
-	return c.rdb.Del(ctx, c.keyPrefix+id).Err()
+	return c.rdb.Set(ctx, c.keyPrefix+id, "", tombstoneTTL).Err()
 }
