@@ -9,6 +9,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"strings"
 
 	"github.com/rivo/tview"
 
@@ -73,6 +74,19 @@ func showError(v *tview.TextView, err error) {
 // showInfo writes msg to v.
 func showInfo(v *tview.TextView, msg string) {
 	v.SetText(tview.Escape(msg))
+}
+
+// helpLine shows key/label pairs with the keys in yellow, like the shell's
+// shortcut bar: helpLine("a", "Add", "Esc", "Back").
+func helpLine(pairs ...string) *tview.TextView {
+	var b strings.Builder
+	for i := 0; i+1 < len(pairs); i += 2 {
+		if i > 0 {
+			b.WriteString("   ")
+		}
+		b.WriteString("[yellow]" + tview.Escape(pairs[i]) + "[-] " + tview.Escape(pairs[i+1]))
+	}
+	return tview.NewTextView().SetDynamicColors(true).SetText(b.String())
 }
 
 func message() *tview.TextView {

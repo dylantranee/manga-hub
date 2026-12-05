@@ -3,6 +3,7 @@ package screens_test
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
@@ -47,4 +48,36 @@ func typeText(p tview.Primitive, s string) {
 // press sends one special key to p.
 func press(p tview.Primitive, k tcell.Key) {
 	p.InputHandler()(tcell.NewEventKey(k, 0, tcell.ModNone), func(tview.Primitive) {})
+}
+
+// colorOf renders p on a 120x40 simulated terminal and returns the
+// foreground colour of the first cell of the first occurrence of s.
+func colorOf(t *testing.T, p tview.Primitive, s string) tcell.Color {
+	t.Helper()
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer screen.Fini()
+	screen.SetSize(120, 40)
+	p.SetRect(0, 0, 120, 40)
+	p.Draw(screen)
+	screen.Show()
+
+	cells, _, _ := screen.GetContents()
+	var text strings.Builder
+	for _, c := range cells {
+		if len(c.Runes) > 0 {
+			text.WriteRune(c.Runes[0])
+		} else {
+			text.WriteByte(' ')
+		}
+	}
+	// One rune per cell, so the rune offset of s is its cell index.
+	idx := strings.Index(text.String(), s)
+	if idx < 0 {
+		t.Fatalf("%q not drawn", s)
+	}
+	fg, _, _ := cells[utf8.RuneCountInString(text.String()[:idx])].Style.Decompose()
+	return fg
 }

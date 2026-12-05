@@ -65,7 +65,7 @@ func NewLibrary(d Deps) *Library {
 		AddItem(l.table, 0, 1, true).
 		AddItem(l.form, 3, 0, false).
 		AddItem(l.msg, 1, 0, false).
-		AddItem(tview.NewTextView().SetText("Enter Edit selected   r Reload   Esc Back to list"), 1, 0, false)
+		AddItem(helpLine("Enter", "Edit selected", "r", "Reload", "Esc", "Back to list"), 1, 0, false)
 	return l
 }
 
@@ -94,7 +94,7 @@ func (l *Library) reload() {
 		l.model.Set(entries)
 		l.render()
 		if len(entries) == 0 {
-			showInfo(l.msg, "Your library is empty; add manga from Details.")
+			showInfo(l.msg, "Your library is empty. Press F2, open a manga, then press a to add it.")
 		} else {
 			l.msg.SetText("")
 		}
@@ -126,22 +126,47 @@ func (l *Library) ApplyEvent(ev syncclient.Event) {
 	}
 }
 
+// libraryColumns are the table's columns. Every column but Title has a fixed
+// width, wide enough for its longest value (Status: "plan-to-read"), so the
+// headers stay put whatever the entries hold; Title takes the spare width.
+var libraryColumns = []struct {
+	header string
+	width  int
+	right  bool // right-aligned, header included
+}{
+	{"Title", 0, false},
+	{"Status", 12, false},
+	{"Chapter", 7, true},
+	{"Total", 5, true},
+	{"Version", 7, true},
+}
+
+// libraryCell formats text for column c: padded to the column's width and
+// preceded by a gap, except for Title.
+func libraryCell(c int, text string) *tview.TableCell {
+	col := libraryColumns[c]
+	switch {
+	case c == 0:
+		return tview.NewTableCell(text).SetExpansion(1)
+	case col.right:
+		return tview.NewTableCell(fmt.Sprintf("  %*s", col.width, text))
+	default:
+		return tview.NewTableCell(fmt.Sprintf("  %-*s", col.width, text))
+	}
+}
+
 func (l *Library) render() {
 	row, _ := l.table.GetSelection()
 	l.table.Clear()
-	for c, h := range []string{"Title", "Status", "Chapter", "Total", "Version"} {
-		l.table.SetCell(0, c, tview.NewTableCell(h).SetTextColor(tcell.ColorYellow).SetSelectable(false))
+	for c, col := range libraryColumns {
+		l.table.SetCell(0, c, libraryCell(c, col.header).SetTextColor(tcell.ColorYellow).SetSelectable(false))
 	}
-	// Title takes the spare width even with no entries, so the headers sit
-	// where they will be once rows arrive.
-	l.table.GetCell(0, 0).SetExpansion(1)
 	for i, e := range l.model.Entries() {
-		r := i + 1
-		l.table.SetCell(r, 0, tview.NewTableCell(tview.Escape(e.Title)).SetExpansion(1))
-		l.table.SetCell(r, 1, tview.NewTableCell(e.Status))
-		l.table.SetCell(r, 2, tview.NewTableCell(strconv.Itoa(e.CurrentChapter)).SetAlign(tview.AlignRight))
-		l.table.SetCell(r, 3, tview.NewTableCell(strconv.Itoa(e.TotalChapters)).SetAlign(tview.AlignRight))
-		l.table.SetCell(r, 4, tview.NewTableCell(strconv.Itoa(e.Version)).SetAlign(tview.AlignRight))
+		values := []string{tview.Escape(e.Title), e.Status,
+			strconv.Itoa(e.CurrentChapter), strconv.Itoa(e.TotalChapters), strconv.Itoa(e.Version)}
+		for c, v := range values {
+			l.table.SetCell(i+1, c, libraryCell(c, v))
+		}
 	}
 	// tview loops forever moving the selection when no row is selectable, so
 	// a table with only the header row is not selectable at all.

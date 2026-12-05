@@ -44,7 +44,7 @@ func NewDetails(d Deps) *Details {
 		AddItem(v.body, 0, 1, true).
 		AddItem(v.msg, 1, 0, false).
 		AddItem(tview.NewFlex().
-			AddItem(tview.NewTextView().SetText("a Add to library   Esc Back"), 0, 1, false).
+			AddItem(helpLine("a", "Add to library", "Esc", "Back"), 0, 1, false).
 			AddItem(v.cache, 16, 0, false), 1, 0, false)
 	v.root.SetBorder(true).SetTitle(" Manga Details ")
 	return v
