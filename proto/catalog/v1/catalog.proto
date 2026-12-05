@@ -1,0 +1,59 @@
+syntax = "proto3";
+
+// Package mangahub.catalog.v1 is the contract between the Gin backend and the
+// separate Manga Catalog Service. The catalog SQLite database is the source of
+// truth for manga records.
+package mangahub.catalog.v1;
+
+option go_package = "github.com/dylantranee/manga-hub/proto/catalog/v1;catalogv1";
+
+service CatalogService {
+  // SearchManga matches query against title and author (case-insensitive).
+  // An empty query lists manga. Returns InvalidArgument if limit < 0.
+  rpc SearchManga(SearchMangaRequest) returns (SearchMangaResponse);
+
+  // GetManga returns one record. NotFound if the id is unknown.
+  rpc GetManga(GetMangaRequest) returns (GetMangaResponse);
+
+  // UpdateChapters sets a new chapter count after a release. InvalidArgument
+  // unless total_chapters is greater than the current count; NotFound if the
+  // id is unknown.
+  rpc UpdateChapters(UpdateChaptersRequest) returns (UpdateChaptersResponse);
+}
+
+message Manga {
+  string id = 1;
+  string title = 2;
+  string author = 3;
+  repeated string genres = 4;
+  string status = 5;
+  int32 total_chapters = 6;
+  string description = 7;
+}
+
+message SearchMangaRequest {
+  string query = 1;
+  // Maximum results; 0 means the server default.
+  int32 limit = 2;
+}
+
+message SearchMangaResponse {
+  repeated Manga manga = 1;
+}
+
+message GetMangaRequest {
+  string id = 1;
+}
+
+message GetMangaResponse {
+  Manga manga = 1;
+}
+
+message UpdateChaptersRequest {
+  string id = 1;
+  int32 total_chapters = 2;
+}
+
+message UpdateChaptersResponse {
+  Manga manga = 1;
+}
