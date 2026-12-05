@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	catalogdomain "github.com/dylantranee/manga-hub/internal/catalog/domain"
 	librarydomain "github.com/dylantranee/manga-hub/internal/library/domain"
 )
 
@@ -251,6 +252,137 @@ func TestLibraryProgressPublishesCommittedChangeWithSessionID(t *testing.T) {
 	got := h.publisher.published()
 	if len(got) != 2 || got[0] != want[0] || got[1] != want[1] {
 		t.Fatalf("published = %+v, want %+v", got, want)
+	}
+}
+
+func TestLibraryProgressRejectsChapterOutOfRange(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	tok, _ := h.signUp(t, "alice")
+	if rec := h.do("POST", "/api/library", tok, `{"manga_id":"one-piece","status":"reading"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, body := range []string{`{"current_chapter":-1,"status":"reading"}`, `{"current_chapter":1101,"status":"reading"}`} {
+		rec := h.putProgress(tok, "one-piece", "s_tui1", body)
+		if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "invalid_chapter" {
+			t.Fatalf("put %s: %d %s, want 400 invalid_chapter", body, rec.Code, rec.Body.String())
+		}
+		if !strings.Contains(rec.Body.String(), "between 0 and 1100") {
+			t.Fatalf("put %s: message %s does not give the range", body, rec.Body.String())
+		}
+	}
+	want := entryJSON{MangaID: "one-piece", Title: "One Piece", Status: "reading", CurrentChapter: 0, TotalChapters: 1100, Version: 1}
+	if got := h.listLibrary(t, tok); len(got) != 1 || got[0] != want {
+		t.Fatalf("list = %+v, want unchanged [%+v]", got, want)
+	}
+	if got := h.publisher.published(); len(got) != 0 {
+		t.Fatalf("published %+v, want nothing", got)
+	}
+}
+
+func TestLibraryProgressRejectsBadBody(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	tok, _ := h.signUp(t, "alice")
+	if rec := h.do("POST", "/api/library", tok, `{"manga_id":"one-piece"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body.String())
+	}
+	for _, body := range []string{`{"status":"reading"}`, `{"current_chapter":"5"}`, `{"current_chapter":5} {}`} {
+		rec := h.putProgress(tok, "one-piece", "", body)
+		if rec.Code != http.StatusBadRequest || errorCode(t, rec) != "invalid_body" {
+			t.Errorf("put %s: %d %s, want 400 invalid_body", body, rec.Code, rec.Body.String())
+		}
+	}
+	if got := h.publisher.published(); len(got) != 0 {
+		t.Fatalf("published %+v, want nothing", got)
+	}
+}
+
+func TestLibraryProgressForMangaNotInLibraryIsEntryNotFound(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	tok, _ := h.signUp(t, "alice")
+	for _, id := range []string{"one-piece", "no-such-manga"} {
+		rec := h.putProgress(tok, id, "", `{"current_chapter":1,"status":"reading"}`)
+		if rec.Code != http.StatusNotFound || errorCode(t, rec) != "entry_not_found" {
+			t.Fatalf("put %s: %d %s, want 404 entry_not_found", id, rec.Code, rec.Body.String())
+		}
+	}
+	if got := h.publisher.published(); len(got) != 0 {
+		t.Fatalf("published %+v, want nothing", got)
+	}
+}
+
+func TestLibraryIsPerUserAndIgnoresBodyUserID(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	aliceTok, aliceID := h.signUp(t, "alice")
+	bobTok, bobID := h.signUp(t, "bob")
+	if rec := h.do("POST", "/api/library", aliceTok, `{"manga_id":"one-piece","status":"reading"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("alice add: %d %s", rec.Code, rec.Body.String())
+	}
+
+	if got := h.listLibrary(t, bobTok); len(got) != 0 {
+		t.Fatalf("bob sees %+v, want empty", got)
+	}
+
+	// Bob cannot update Alice's entry, even naming her in the body.
+	rec := h.putProgress(bobTok, "one-piece", "", fmt.Sprintf(`{"user_id":%q,"current_chapter":50,"status":"reading"}`, aliceID))
+	if rec.Code != http.StatusNotFound || errorCode(t, rec) != "entry_not_found" {
+		t.Fatalf("bob put on alice's manga: %d %s, want 404 entry_not_found", rec.Code, rec.Body.String())
+	}
+
+	// A user_id in Bob's add body is ignored: the entry is Bob's.
+	rec = h.do("POST", "/api/library", bobTok, fmt.Sprintf(`{"user_id":%q,"manga_id":"naruto"}`, aliceID))
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("bob add: %d %s", rec.Code, rec.Body.String())
+	}
+	rec = h.putProgress(bobTok, "naruto", "", fmt.Sprintf(`{"user_id":%q,"current_chapter":3,"status":"reading"}`, aliceID))
+	if rec.Code != http.StatusOK {
+		t.Fatalf("bob put: %d %s", rec.Code, rec.Body.String())
+	}
+
+	wantAlice := entryJSON{MangaID: "one-piece", Title: "One Piece", Status: "reading", CurrentChapter: 0, TotalChapters: 1100, Version: 1}
+	if got := h.listLibrary(t, aliceTok); len(got) != 1 || got[0] != wantAlice {
+		t.Fatalf("alice sees %+v, want [%+v]", got, wantAlice)
+	}
+	wantBob := entryJSON{MangaID: "naruto", Title: "Naruto", Status: "reading", CurrentChapter: 3, TotalChapters: 700, Version: 2}
+	if got := h.listLibrary(t, bobTok); len(got) != 1 || got[0] != wantBob {
+		t.Fatalf("bob sees %+v, want [%+v]", got, wantBob)
+	}
+	wantEv := librarydomain.ProgressUpdated{UserID: bobID, MangaID: "naruto", Chapter: 3, Status: "reading", Version: 2}
+	if got := h.publisher.published(); len(got) != 1 || got[0] != wantEv {
+		t.Fatalf("published %+v, want [%+v]", got, wantEv)
+	}
+}
+
+func TestLibraryReturns503WhenCatalogUnavailable(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	tok, _ := h.signUp(t, "alice")
+	if rec := h.do("POST", "/api/library", tok, `{"manga_id":"one-piece"}`); rec.Code != http.StatusCreated {
+		t.Fatalf("add: %d %s", rec.Code, rec.Body.String())
+	}
+	h.catalog.mu.Lock()
+	h.catalog.err = catalogdomain.ErrUnavailable
+	h.catalog.mu.Unlock()
+
+	for _, r := range []struct{ method, path, body string }{
+		{"GET", "/api/library", ""},
+		{"POST", "/api/library", `{"manga_id":"naruto"}`},
+		{"PUT", "/api/library/one-piece/progress", `{"current_chapter":1,"status":"reading"}`},
+	} {
+		rec := h.do(r.method, r.path, tok, r.body)
+		if rec.Code != http.StatusServiceUnavailable || errorCode(t, rec) != "catalog_unavailable" {
+			t.Errorf("%s %s: %d %s, want 503 catalog_unavailable", r.method, r.path, rec.Code, rec.Body.String())
+		}
+	}
+	if got := h.publisher.published(); len(got) != 0 {
+		t.Fatalf("published %+v, want nothing", got)
+	}
+
+	// Nothing was saved while the catalog was down.
+	h.catalog.mu.Lock()
+	h.catalog.err = nil
+	h.catalog.mu.Unlock()
+	want := entryJSON{MangaID: "one-piece", Title: "One Piece", Status: "plan-to-read", TotalChapters: 1100, Version: 1}
+	if got := h.listLibrary(t, tok); len(got) != 1 || got[0] != want {
+		t.Fatalf("list = %+v, want [%+v]", got, want)
 	}
 }
 
