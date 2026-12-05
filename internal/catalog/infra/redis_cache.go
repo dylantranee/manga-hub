@@ -31,7 +31,9 @@ func NewRedisCache(addr, keyPrefix string, ttl time.Duration) *RedisCache {
 		DialTimeout:  redisOpTimeout,
 		ReadTimeout:  redisOpTimeout,
 		WriteTimeout: redisOpTimeout,
-		MaxRetries:   -1, // no retries: a miss is cheaper than waiting
+		// No retries: a miss is cheaper than waiting.
+		MaxRetries:    -1,
+		DialerRetries: 1,
 	})
 	return &RedisCache{rdb: rdb, keyPrefix: keyPrefix, ttl: ttl}
 }

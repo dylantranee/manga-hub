@@ -1,12 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -781,6 +783,47 @@ func TestReleaseInvalidatesCachedDetails(t *testing.T) {
 	}
 	if !strings.Contains(rec.Body.String(), `"total_chapters":1101`) {
 		t.Fatalf("after release: body %s, want total_chapters 1101", rec.Body.String())
+	}
+}
+
+func TestDetailsServedFromCatalogWhenRedisDown(t *testing.T) {
+	// Reserve a port, then close it: nothing listens there.
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	deadAddr := l.Addr().String()
+	l.Close()
+
+	cache := cataloginfra.NewRedisCache(deadAddr, "manga:", time.Minute)
+	t.Cleanup(func() { _ = cache.Close() })
+	var logs bytes.Buffer
+	h := newHarness(t, harnessOpts{Cache: cache, Logs: &logs})
+	tok := h.token(t, false)
+
+	for i := range 2 {
+		start := time.Now()
+		rec := h.do("GET", "/api/manga/one-piece", tok, "")
+		if elapsed := time.Since(start); elapsed > 250*time.Millisecond {
+			t.Fatalf("request %d took %v with Redis down, want under 250ms", i, elapsed)
+		}
+		if rec.Code != http.StatusOK || rec.Header().Get("X-Cache") != "MISS" {
+			t.Fatalf("request %d: %d X-Cache=%q, want 200 MISS", i, rec.Code, rec.Header().Get("X-Cache"))
+		}
+		if !strings.Contains(rec.Body.String(), `"total_chapters":1100`) {
+			t.Fatalf("request %d: body %s", i, rec.Body.String())
+		}
+	}
+	if got := h.catalog.gets(); got != 2 {
+		t.Fatalf("catalog GetManga called %d times, want 2", got)
+	}
+	if !strings.Contains(logs.String(), "level=WARN") {
+		t.Fatalf("no warning logged; logs:\n%s", logs.String())
+	}
+
+	// A release still succeeds; only the invalidation fails.
+	if rec := h.do("POST", releasePath, h.token(t, true), `{"total_chapters":1101}`); rec.Code != http.StatusOK {
+		t.Fatalf("release with Redis down: %d %s, want 200", rec.Code, rec.Body.String())
 	}
 }
 
