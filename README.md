@@ -19,6 +19,8 @@ Team: Van Tran (@dylantranee), Khoi Nguyen (@enemkayy).
 
 Copy `.env.example` to `.env` and set `JWT_SECRET` and `ADMIN_PASSWORD`.
 
+All three programs read `.env` from the working directory at startup, so run them from the repository root. Variables already set in the shell take precedence over `.env`; a missing `.env` is ignored.
+
 ## Run
 
 Start each program in its own terminal, in this order:

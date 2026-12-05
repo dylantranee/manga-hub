@@ -40,6 +40,9 @@ func main() {
 }
 
 func run() (err error) {
+	if err := config.LoadDotEnv(".env"); err != nil {
+		return err
+	}
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
 		return err
