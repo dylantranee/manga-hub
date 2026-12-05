@@ -78,6 +78,25 @@ func TestRegisterRejectsDuplicateName(t *testing.T) {
 	}
 }
 
+func TestActionShortcutRunsItsActionOnlyWhenAllowed(t *testing.T) {
+	allowed, loggedOut := false, 0
+	sh := tui.NewShell([]tui.Shortcut{
+		{Key: tcell.KeyF10, Label: "Logout", Action: func() { loggedOut++ }},
+	}, nil)
+	sh.Allowed = func() bool { return allowed }
+
+	sh.HandleKey(tcell.NewEventKey(tcell.KeyF10, 0, tcell.ModNone))
+	allowed = true
+	ev := sh.HandleKey(tcell.NewEventKey(tcell.KeyF10, 0, tcell.ModNone))
+
+	if ev != nil {
+		t.Errorf("F10 not consumed")
+	}
+	if loggedOut != 1 {
+		t.Fatalf("action ran %d times, want 1 (only when allowed)", loggedOut)
+	}
+}
+
 func TestShortcutKeysNavigateOnlyWhenAllowed(t *testing.T) {
 	allowed := false
 	sh := tui.NewShell([]tui.Shortcut{

@@ -29,11 +29,13 @@ type Navigator interface {
 	Show(name string) error
 }
 
-// Shortcut is a global key that opens a screen.
+// Shortcut is a global key that opens Screen, or runs Action when set (for
+// example Logout).
 type Shortcut struct {
 	Key    tcell.Key
 	Label  string
 	Screen string
+	Action func()
 }
 
 // Shell is the page registry: it shows one registered Screen at a time, runs
@@ -124,6 +126,10 @@ func (s *Shell) HandleKey(ev *tcell.EventKey) *tcell.EventKey {
 		}
 		if s.Allowed != nil && !s.Allowed() {
 			s.SetStatus("Log in first")
+			return nil
+		}
+		if sc.Action != nil {
+			sc.Action()
 			return nil
 		}
 		if err := s.Show(sc.Screen); errors.Is(err, ErrUnknownScreen) {
