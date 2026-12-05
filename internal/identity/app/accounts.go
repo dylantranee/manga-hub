@@ -1,0 +1,66 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/dylantranee/manga-hub/internal/identity/domain"
+)
+
+// Accounts implements registration, login and the admin seed.
+type Accounts struct {
+	users  domain.UserRepository
+	hasher domain.PasswordHasher
+	tokens domain.TokenIssuer
+}
+
+// NewAccounts wires the use cases to their ports.
+func NewAccounts(users domain.UserRepository, hasher domain.PasswordHasher, tokens domain.TokenIssuer) *Accounts {
+	return &Accounts{users: users, hasher: hasher, tokens: tokens}
+}
+
+// Login checks the credentials and returns a signed token with the user.
+// An empty username (after trimming) or password is domain.ErrInvalidInput;
+// an unknown user and a wrong password are both domain.ErrInvalidCredentials.
+func (a *Accounts) Login(ctx context.Context, username, password string) (string, domain.User, error) {
+	username = strings.TrimSpace(username)
+	if username == "" || password == "" {
+		return "", domain.User{}, domain.ErrInvalidInput
+	}
+	u, err := a.users.FindByUsername(ctx, username)
+	if errors.Is(err, domain.ErrUserNotFound) {
+		return "", domain.User{}, domain.ErrInvalidCredentials
+	}
+	if err != nil {
+		return "", domain.User{}, err
+	}
+	if !a.hasher.Matches(u.PasswordHash, password) {
+		return "", domain.User{}, domain.ErrInvalidCredentials
+	}
+	token, err := a.tokens.Issue(domain.Claims{UserID: u.ID, Username: u.Username, IsAdmin: u.IsAdmin})
+	if err != nil {
+		return "", domain.User{}, err
+	}
+	return token, u, nil
+}
+
+// Register creates a non-admin account. The username is trimmed and must be
+// 1..32 characters; the password must be at least 8 characters.
+// Errors: domain.ErrInvalidInput, domain.ErrUsernameTaken.
+func (a *Accounts) Register(ctx context.Context, username, password string) (domain.User, error) {
+	return a.create(ctx, username, password, false)
+}
+
+func (a *Accounts) create(ctx context.Context, username, password string, admin bool) (domain.User, error) {
+	username = strings.TrimSpace(username)
+	if n := utf8.RuneCountInString(username); n < 1 || n > 32 || utf8.RuneCountInString(password) < 8 {
+		return domain.User{}, domain.ErrInvalidInput
+	}
+	hash, err := a.hasher.Hash(password)
+	if err != nil {
+		return domain.User{}, err
+	}
+	return a.users.Create(ctx, domain.User{Username: username, PasswordHash: hash, IsAdmin: admin})
+}
