@@ -75,8 +75,13 @@ func run(log *slog.Logger) error {
 	defer cache.Close()
 
 	udp := notificationtransport.NewUDPServer(cfg.UDPAddr, tokens, log.With("component", "udp"))
-	// tcp implements library/domain.ProgressPublisher; the library routes take it in a later step.
+	// tcp is the library's ProgressPublisher: committed progress is pushed to
+	// the user's other TCP sessions.
 	tcp := synctransport.NewTCPServer(cfg.TCPAddr, tokens, log.With("component", "tcp"))
+	library, err := newLibrary(db, catalog, tcp, log)
+	if err != nil {
+		return err
+	}
 
 	gin.SetMode(gin.ReleaseMode)
 	srv := &http.Server{
@@ -86,6 +91,7 @@ func run(log *slog.Logger) error {
 			Accounts:  accounts,
 			Release:   catalogapp.NewReleaseChapters(catalog, udp, cache, log),
 			Discovery: catalogapp.NewDiscovery(catalog, cache, log),
+			Library:   library,
 			Log:       log,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,

@@ -28,6 +28,7 @@ import (
 	identityapp "github.com/dylantranee/manga-hub/internal/identity/app"
 	identitydomain "github.com/dylantranee/manga-hub/internal/identity/domain"
 	identityinfra "github.com/dylantranee/manga-hub/internal/identity/infra"
+	librarydomain "github.com/dylantranee/manga-hub/internal/library/domain"
 	"github.com/dylantranee/manga-hub/internal/platform/sqlite"
 )
 
@@ -123,12 +124,32 @@ func (f *fakeNotifier) NotifyChapterReleased(_ context.Context, ev catalogdomain
 	return nil
 }
 
+// recordingPublisher is the progress-publisher port; it records every event.
+type recordingPublisher struct {
+	mu     sync.Mutex
+	events []librarydomain.ProgressUpdated
+}
+
+func (p *recordingPublisher) PublishProgress(_ context.Context, ev librarydomain.ProgressUpdated) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	p.events = append(p.events, ev)
+	return nil
+}
+
+func (p *recordingPublisher) published() []librarydomain.ProgressUpdated {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	return append([]librarydomain.ProgressUpdated(nil), p.events...)
+}
+
 type harness struct {
-	router   http.Handler
-	tokens   *identityinfra.TokenService
-	accounts *identityapp.Accounts
-	notifier *fakeNotifier
-	catalog  *fakeCatalog
+	router    http.Handler
+	tokens    *identityinfra.TokenService
+	accounts  *identityapp.Accounts
+	notifier  *fakeNotifier
+	catalog   *fakeCatalog
+	publisher *recordingPublisher
 }
 
 // harnessOpts varies the router harness. The zero value is a healthy fake
@@ -137,10 +158,14 @@ type harnessOpts struct {
 	CatalogErr error                    // returned by every fake catalog call
 	Cache      catalogdomain.MangaCache // nil disables caching
 	Logs       io.Writer                // backend log output; nil discards it
+	// Publisher receives library progress events; nil uses a
+	// recordingPublisher, available as harness.publisher.
+	Publisher librarydomain.ProgressPublisher
 }
 
 // newHarness builds the real router with the real identity stack on a
-// temp-dir SQLite database; only the catalog and the notifier are fakes.
+// temp-dir SQLite database, and the real library on the same database; only
+// the catalog, the notifier and (unless given) the progress publisher are fakes.
 func newHarness(t *testing.T, o harnessOpts) harness {
 	t.Helper()
 	logs := o.Logs
@@ -160,14 +185,24 @@ func newHarness(t *testing.T, o harnessOpts) harness {
 	}
 	n := &fakeNotifier{}
 	cat := newFakeCatalog(o.CatalogErr)
+	rec := &recordingPublisher{}
+	var pub librarydomain.ProgressPublisher = rec
+	if o.Publisher != nil {
+		pub = o.Publisher
+	}
+	library, err := newLibrary(db, cat, pub, log)
+	if err != nil {
+		t.Fatal(err)
+	}
 	r := newRouter(routerDeps{
 		Verifier:  tokens,
 		Accounts:  accounts,
 		Release:   catalogapp.NewReleaseChapters(cat, n, o.Cache, log),
 		Discovery: catalogapp.NewDiscovery(cat, o.Cache, log),
+		Library:   library,
 		Log:       log,
 	})
-	return harness{router: r, tokens: tokens, accounts: accounts, notifier: n, catalog: cat}
+	return harness{router: r, tokens: tokens, accounts: accounts, notifier: n, catalog: cat, publisher: rec}
 }
 
 func (h harness) token(t *testing.T, admin bool) string {

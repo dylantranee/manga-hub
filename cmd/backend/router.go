@@ -13,6 +13,8 @@ import (
 	identityapp "github.com/dylantranee/manga-hub/internal/identity/app"
 	identitydomain "github.com/dylantranee/manga-hub/internal/identity/domain"
 	identitytransport "github.com/dylantranee/manga-hub/internal/identity/transport"
+	libraryapp "github.com/dylantranee/manga-hub/internal/library/app"
+	librarytransport "github.com/dylantranee/manga-hub/internal/library/transport"
 	"github.com/dylantranee/manga-hub/internal/platform/httpx"
 )
 
@@ -21,6 +23,7 @@ type routerDeps struct {
 	Accounts  *identityapp.Accounts
 	Release   *catalogapp.ReleaseChapters
 	Discovery *catalogapp.Discovery
+	Library   *libraryapp.Library
 	Log       *slog.Logger
 }
 
@@ -40,6 +43,7 @@ func newRouter(d routerDeps) *gin.Engine {
 	requireUser := identitytransport.RequireUser(d.Verifier)
 	catalogtransport.RegisterReleaseRoute(r, requireUser, identitytransport.RequireAdmin(), d.Release)
 	catalogtransport.RegisterDiscoveryRoutes(r, requireUser, d.Discovery)
+	librarytransport.RegisterRoutes(r, requireUser, d.Library)
 	discussiontransport.RegisterRoutes(r, requireUser)
 	return r
 }

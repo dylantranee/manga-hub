@@ -1,0 +1,76 @@
+package app
+
+import (
+	"context"
+	"log/slog"
+
+	catalogdomain "github.com/dylantranee/manga-hub/internal/catalog/domain"
+	"github.com/dylantranee/manga-hub/internal/library/domain"
+)
+
+// EntryView is a library entry with the catalog fields a client shows next to it.
+type EntryView struct {
+	domain.Entry
+	Title         string
+	TotalChapters int
+}
+
+// Library holds the library use cases. The catalog port confirms that a manga
+// exists and supplies its title and chapter count; catalog errors
+// (catalogdomain.ErrNotFound, ErrUnavailable) are returned unchanged.
+type Library struct {
+	repo      domain.Repository
+	catalog   catalogdomain.Catalog
+	publisher domain.ProgressPublisher
+	log       *slog.Logger
+}
+
+// NewLibrary wires the use cases.
+func NewLibrary(repo domain.Repository, catalog catalogdomain.Catalog, publisher domain.ProgressPublisher, log *slog.Logger) *Library {
+	return &Library{repo: repo, catalog: catalog, publisher: publisher, log: log}
+}
+
+// Add puts mangaID in userID's library at chapter 0, version 1. An empty
+// status means plan-to-read. The manga must exist in the catalog; the entry
+// stores the catalog's ID for it.
+func (uc *Library) Add(ctx context.Context, userID, mangaID string, status domain.Status) (EntryView, error) {
+	if status == "" {
+		status = domain.StatusPlanToRead
+	}
+	if !status.Valid() {
+		return EntryView{}, domain.ErrInvalidStatus
+	}
+	m, err := uc.catalog.GetManga(ctx, mangaID)
+	if err != nil {
+		return EntryView{}, err
+	}
+	e, err := uc.repo.Add(ctx, domain.Entry{UserID: userID, MangaID: m.ID, Status: status})
+	if err != nil {
+		return EntryView{}, err
+	}
+	return view(e, m), nil
+}
+
+// List returns userID's entries with their titles and chapter counts. It looks
+// each entry up in the catalog (libraries are small), so it fails with the
+// catalog's error when the catalog is unavailable rather than return entries
+// without the fields the client needs.
+func (uc *Library) List(ctx context.Context, userID string) ([]EntryView, error) {
+	entries, err := uc.repo.List(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]EntryView, 0, len(entries))
+	for _, e := range entries {
+		m, err := uc.catalog.GetManga(ctx, e.MangaID)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, view(e, m))
+	}
+	return out, nil
+}
+
+func view(e domain.Entry, m catalogdomain.Manga) EntryView {
+	return EntryView{Entry: e, Title: m.Title, TotalChapters: m.TotalChapters}
+}
