@@ -53,7 +53,7 @@ func NewBrowser(d Deps, details *Details) *Browser {
 		AddItem(b.query, 1, 0, true).
 		AddItem(b.msg, 1, 0, false).
 		AddItem(b.results, 0, 1, false).
-		AddItem(tview.NewTextView().SetText("Enter Search   Ctrl+U Clear search   Down Results   Esc Back to search"), 1, 0, false)
+		AddItem(helpLine("Enter", "Search", "Ctrl+U", "Clear search", "Down", "Results", "Esc", "Back to search"), 1, 0, false)
 	b.root.SetBorder(true).SetTitle(" Manga Browser ")
 	return b
 }

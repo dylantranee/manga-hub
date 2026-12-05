@@ -65,7 +65,7 @@ func NewLibrary(d Deps) *Library {
 		AddItem(l.table, 0, 1, true).
 		AddItem(l.form, 3, 0, false).
 		AddItem(l.msg, 1, 0, false).
-		AddItem(tview.NewTextView().SetText("Enter Edit selected   r Reload   Esc Back to list"), 1, 0, false)
+		AddItem(helpLine("Enter", "Edit selected", "r", "Reload", "Esc", "Back to list"), 1, 0, false)
 	return l
 }
 
