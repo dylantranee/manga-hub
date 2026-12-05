@@ -20,6 +20,7 @@ import (
 	identityinfra "github.com/dylantranee/manga-hub/internal/identity/infra"
 	notificationtransport "github.com/dylantranee/manga-hub/internal/notification/transport"
 	"github.com/dylantranee/manga-hub/internal/platform/config"
+	synctransport "github.com/dylantranee/manga-hub/internal/sync/transport"
 )
 
 func main() {
@@ -53,6 +54,8 @@ func run(log *slog.Logger) error {
 
 	tokens := identityinfra.NewTokenService([]byte(cfg.JWTSecret), cfg.JWTTTL)
 	udp := notificationtransport.NewUDPServer(cfg.UDPAddr, tokens, log.With("component", "udp"))
+	// tcp implements library/domain.ProgressPublisher; the library routes take it in a later step.
+	tcp := synctransport.NewTCPServer(cfg.TCPAddr, tokens, log.With("component", "tcp"))
 
 	gin.SetMode(gin.ReleaseMode)
 	srv := &http.Server{
@@ -65,8 +68,9 @@ func run(log *slog.Logger) error {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
-	errc := make(chan error, 2)
+	errc := make(chan error, 3)
 	go func() { errc <- udp.Run(ctx) }()
+	go func() { errc <- tcp.Run(ctx) }()
 	go func() {
 		log.Info("http listening", "addr", cfg.HTTPAddr)
 		if err := srv.ListenAndServe(); !errors.Is(err, http.ErrServerClosed) {
