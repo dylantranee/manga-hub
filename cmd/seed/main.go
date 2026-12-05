@@ -1,8 +1,11 @@
 // Command seed is a one-time tool that builds data/seed.json from the public
 // AniList GraphQL API. It keeps popular manga that have a known chapter count.
-// The committed seed file is the artifact; run this only to refresh it:
+// Ongoing series, which AniList lists without a chapter count, come from the
+// hand-maintained data/seed-overrides.json, merged in last. The committed
+// seed file is the artifact; run this only to refresh it:
 //
-//	go run ./cmd/seed -out data/seed.json -count 50
+//	go run ./cmd/seed -out data/seed.json -count 50   # fetch, then merge overrides
+//	go run ./cmd/seed -overrides-only                 # re-merge overrides, no network
 //
 // Owner: Van Tran.
 package main
@@ -86,16 +89,52 @@ type pageResponse struct {
 
 func main() {
 	out := flag.String("out", "data/seed.json", "output file")
-	count := flag.Int("count", 50, "number of manga to keep")
+	count := flag.Int("count", 50, "number of manga to fetch from AniList")
+	overrides := flag.String("overrides", "data/seed-overrides.json", "hand-maintained records merged into the output (they win on id clash); empty to skip")
+	overridesOnly := flag.Bool("overrides-only", false, "skip AniList: merge overrides into the existing -out file")
 	flag.Parse()
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
-	if err := run(context.Background(), log, *out, *count); err != nil {
+	if err := run(context.Background(), log, *out, *count, *overrides, *overridesOnly); err != nil {
 		log.Error("seed failed", "err", err)
 		os.Exit(1)
 	}
 }
 
-func run(ctx context.Context, log *slog.Logger, out string, count int) error {
+func run(ctx context.Context, log *slog.Logger, out string, count int, overridesPath string, overridesOnly bool) error {
+	var records []infra.SeedManga
+	var err error
+	if overridesOnly {
+		records, err = readSeed(out)
+	} else {
+		records, err = fetchAll(ctx, log, count)
+	}
+	if err != nil {
+		return err
+	}
+	if overridesPath != "" {
+		overrides, err := readSeed(overridesPath)
+		if err != nil {
+			return err
+		}
+		records = merge(records, overrides)
+		log.Info("overrides merged", "path", overridesPath, "manga", len(overrides))
+	}
+	slices.SortFunc(records, func(a, b infra.SeedManga) int { return strings.Compare(a.ID, b.ID) })
+
+	data, err := json.MarshalIndent(records, "", "  ")
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(out, append(data, '\n'), 0o644); err != nil {
+		return err
+	}
+	log.Info("seed written", "path", out, "manga", len(records))
+	return nil
+}
+
+// fetchAll pages through popular AniList manga and keeps up to count that
+// have a known chapter count (ongoing series usually have none).
+func fetchAll(ctx context.Context, log *slog.Logger, count int) ([]infra.SeedManga, error) {
 	client := &http.Client{Timeout: 30 * time.Second}
 	seen := map[string]bool{}
 	var records []infra.SeedManga
@@ -105,7 +144,7 @@ func run(ctx context.Context, log *slog.Logger, out string, count int) error {
 		}
 		resp, err := fetchPage(ctx, client, page)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, m := range resp.Data.Page.Media {
 			if m.Chapters == nil || *m.Chapters <= 0 || len(records) >= count {
@@ -123,17 +162,35 @@ func run(ctx context.Context, log *slog.Logger, out string, count int) error {
 			break
 		}
 	}
-	slices.SortFunc(records, func(a, b infra.SeedManga) int { return strings.Compare(a.ID, b.ID) })
+	return records, nil
+}
 
-	data, err := json.MarshalIndent(records, "", "  ")
+func readSeed(path string) ([]infra.SeedManga, error) {
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if err := os.WriteFile(out, append(data, '\n'), 0o644); err != nil {
-		return err
+	var records []infra.SeedManga
+	if err := json.Unmarshal(raw, &records); err != nil {
+		return nil, fmt.Errorf("%s: %w", path, err)
 	}
-	log.Info("seed written", "path", out, "manga", len(records))
-	return nil
+	return records, nil
+}
+
+// merge returns base with overrides applied; an override replaces the base
+// record with the same id.
+func merge(base, overrides []infra.SeedManga) []infra.SeedManga {
+	byID := map[string]bool{}
+	for _, o := range overrides {
+		byID[o.ID] = true
+	}
+	out := make([]infra.SeedManga, 0, len(base)+len(overrides))
+	for _, m := range base {
+		if !byID[m.ID] {
+			out = append(out, m)
+		}
+	}
+	return append(out, overrides...)
 }
 
 func fetchPage(ctx context.Context, client *http.Client, page int) (*pageResponse, error) {

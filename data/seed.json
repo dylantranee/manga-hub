@@ -58,6 +58,22 @@
     "description": "High school life is hard enough, but it’s even harder for Seon Jin. A sickly disabled boy, Jin might as well be invisible. No one ever pays attention to him, except for the bullies who prey on him for being weak. Jin, however, keeps a very dark secret—there’s a serial killer in his house…and it’s his father!\n\n(Source: Seven Seas Entertainment)\n\nNote: Includes one extra chapter."
   },
   {
+    "id": "berserk",
+    "title": "Berserk",
+    "author": "Kentarou Miura",
+    "genres": [
+      "Action",
+      "Adventure",
+      "Drama",
+      "Fantasy",
+      "Horror",
+      "Psychological"
+    ],
+    "status": "releasing",
+    "total_chapters": 381,
+    "description": "His name is Guts, the Black Swordsman, a feared warrior spoken of only in whispers. Bearer of a gigantic sword, an iron hand, and the scars of countless battles and tortures, his flesh is also indelibly marked with The Brand, an unholy symbol that draws the forces of darkness to him and dooms him as their sacrifice. But Guts won't take his fate lying down; he'll cut a crimson swath of carnage through the ranks of the damned—and anyone else foolish enough to oppose him! Accompanied by Puck the Elf, more an annoyance than a companion, Guts relentlessly follows a dark, bloodstained path that leads only to death...or vengeance.\n\n(Source: Dark Horse)\n\nNotes:\n- Volumes 1-5 contain the 16 prequel chapters 0A - 0P.\n- Chapter 83 was omitted from Volume 13 due to the author’s request.\n- Volume 14 includes “Berserk: The Prototype”.\n- Due to the author's passing, starting from Chapter 365, the manga is illustrated by Studio Gaga (Miura's assistants) and supervised by Kouji Mori (a close friend of Miura's)."
+  },
+  {
     "id": "black-clover",
     "title": "Black Clover",
     "author": "Yuuki Tabata",
@@ -83,6 +99,19 @@
     "status": "finished",
     "total_chapters": 706,
     "description": "Ichigo Kurosaki has always been able to see ghosts, but this ability doesn't change his life nearly as much as his close encounter with Rukia Kuchiki, a Soul Reaper and member of the mysterious Soul Society. While fighting a Hollow, an evil spirit that preys on humans who display psychic energy, Rukia attempts to lend Ichigo some of her powers so that he can save his family; but much to her surprise, Ichigo absorbs every last drop of her energy. Now a full-fledged Soul Reaper himself, Ichigo quickly learns that the world he inhabits is one full of dangerous spirits and, along with Rukia— who is slowly regaining her powers— it's Ichigo's job to protect the innocent from Hollows and help the spirits themselves find peace.\n(Source: VIZ Media)\nNote: Includes the 12-chapter “Turn Back The Pendulum” side story and 8 extra chapters."
+  },
+  {
+    "id": "blue-lock",
+    "title": "Blue Lock",
+    "author": "Muneyuki Kaneshiro",
+    "genres": [
+      "Action",
+      "Drama",
+      "Sports"
+    ],
+    "status": "releasing",
+    "total_chapters": 320,
+    "description": "After a disastrous defeat at the 2018 World Cup, Japan's team struggles to regroup. But what's missing? An absolute Ace Striker, who can guide them to the win. The Japan Football Union is hell-bent on creating a striker who hungers for goals and thirsts for victory, and who can be the decisive instrument in turning around a losing match...and to do so, they've gathered 300 of Japan's best and brightest youth players. Who will emerge to lead the team...and will they be able to out-muscle and out-ego everyone who stands in their way?\n\n(Source: Kodansha USA)\n\nNote: Winner of the 45th Kodansha Manga Award in the Shounen Category in 2021."
   },
   {
     "id": "chainsaw-man",
@@ -201,6 +230,19 @@
     "status": "finished",
     "total_chapters": 83,
     "description": "Orphaned siblings Agni and Luna, like the Ice Witch who cursed their world, are two of the “blessed,” humans who hold special abilities. However, not all who are blessed are friendly, and after another of their kind attacks Agni and decimates the orphans' village, Agni fights to survive, vowing revenge.\n\n(Source: VIZ Media)"
+  },
+  {
+    "id": "frieren-beyond-journeys-end",
+    "title": "Frieren: Beyond Journey’s End",
+    "author": "Kanehito Yamada",
+    "genres": [
+      "Adventure",
+      "Drama",
+      "Fantasy"
+    ],
+    "status": "releasing",
+    "total_chapters": 145,
+    "description": "The adventure is over but life goes on for an elf mage just beginning to learn what living is all about.\n\nElf mage Frieren and her courageous fellow adventurers have defeated the Demon King and brought peace to the land. With the great struggle over, they all go their separate ways to live a quiet life. But as an elf, Frieren, nearly immortal, will long outlive the rest of her former party. How will she come to terms with the mortality of her friends? How can she find fulfillment in her own life, and can she learn to understand what life means to the humans around her? Frieren begins a new journey to find the answer.\n(Source: VIZ Media)\n\nNotes:\n- Winner of the Grand Prize at the 14th Manga Taisho Awards.\n- Nominated for the 25th Annual Tezuka Osamu Cultural Prize.\n- Placed 3rd at the 7th Annual Next Manga Award."
   },
   {
     "id": "fullmetal-alchemist",
@@ -395,6 +437,18 @@
     "description": "A man working a job far removed from his childhood dreams gets wrapped up in an unexpected situation…! Becoming a monster, he aims once again to fulfill his lifelong dream…!\n\n(Source: MANGA Plus)\n\nNote:\n- Nominated for the 14th Manga Taisho Award in 2021.\n- Winner of the 7th Next Manga Award in the Web Manga Category in 2021."
   },
   {
+    "id": "kingdom",
+    "title": "Kingdom",
+    "author": "Yasuhisa Hara",
+    "genres": [
+      "Action",
+      "Drama"
+    ],
+    "status": "releasing",
+    "total_chapters": 840,
+    "description": "Xin is a war orphan in a poor village in the kingdom of Qin. He has big dreams of becoming a great general, and when his best friend’s life is cut short by political machinations, Xin sets off to find a deposed ruler and help restore his place on the throne, while working his way up through the ranks of the Qin kingdom’s army to do what no one has ever done before—unify China.\n\n(Source: VIZ Media)"
+  },
+  {
     "id": "komi-cant-communicate",
     "title": "Komi Can't Communicate",
     "author": "Tomohito Oda",
@@ -480,6 +534,20 @@
     "description": "Twelve years ago the Village Hidden in the Leaves was attacked by a fearsome threat. A nine-tailed fox spirit claimed the life of the village leader, the Hokage, and many others. Today, the village is at peace and a troublemaking kid named Naruto is struggling to graduate from Ninja Academy. His goal may be to become the next Hokage, but his true destiny will be much more complicated. The adventure begins now!\n\n(Source: VIZ Media)"
   },
   {
+    "id": "one-piece",
+    "title": "One Piece",
+    "author": "Eiichirou Oda",
+    "genres": [
+      "Action",
+      "Adventure",
+      "Comedy",
+      "Fantasy"
+    ],
+    "status": "releasing",
+    "total_chapters": 1165,
+    "description": "As a child, Monkey D. Luffy was inspired to become a pirate by listening to the tales of the buccaneer \"Red-Haired\" Shanks. But his life changed when Luffy accidentally ate the Gum-Gum Devil Fruit and gained the power to stretch like rubber...at the cost of never being able to swim again! Years later, still vowing to become the king of the pirates, Luffy sets out on his adventure...one guy alone in a rowboat, in search of the legendary \"One Piece,\" said to be the greatest treasure in the world...\n\n(Source: VIZ Media)"
+  },
+  {
     "id": "oshi-no-ko",
     "title": "[Oshi no Ko]",
     "author": "Aka Akasaka",
@@ -545,6 +613,20 @@
     "status": "finished",
     "total_chapters": 117,
     "description": "Maka is a scythe meister, working to perfect one particular scythe until it is good enough to become Death's Weapon -- the weapon used by Shinigami-sama, the spirit of Death himself. As if that wasn't unusual enough, her scythe is a demon scythe called Soul Eater, which can change form from a scythe to a human-looking boy. In order to make Soul Eater powerful enough to be Death's Weapon, he must eat the souls of 99 humans and 1 witch. Along the way, the two of them face many different challenges, including a cat witch named Blair (who happens to have a thing for Soul) and a teacher who's been turned into a zombie (and wants him to join her!). Her fellow students, like the shadow ninja weapon meister named Black Star who always needs to be the center of attention, aren't much help, either. It'll be a miracle if Maka even survives, let alone manages to make Soul Eater into the Death Scythe.\n\n(Source: Yen Press)\n\nNote: Includes four extra chapters."
+  },
+  {
+    "id": "spy-x-family",
+    "title": "SPY x FAMILY",
+    "author": "Tatsuya Endou",
+    "genres": [
+      "Action",
+      "Comedy",
+      "Slice of Life",
+      "Supernatural"
+    ],
+    "status": "releasing",
+    "total_chapters": 120,
+    "description": "The master spy codenamed \u003cTwilight\u003e has spent his days on undercover missions, all for the dream of a better world. But one day, he receives a particularly difficult new order from command. For his mission, he must form a temporary family and start a new life?! A Spy/Action/Comedy about a one-of-a-kind family!\n(Source: MANGA Plus)\nNotes:\n- Nominated for the 24th Tezuka Osamu Cultural Prize in 2020.\n- Nominated for the 13th and 14th Manga Taisho Award in 2020 and 2021.\n- Nominated for the 44th Kodansha Manga Award in the Shounen Category in 2020."
   },
   {
     "id": "the-climber",

@@ -35,11 +35,14 @@ go run ./cmd/tui       # terminal client (open a second one for multi-client dem
 
 ### Refresh the seed
 
-`data/seed.json` is committed. To rebuild it from the public AniList API (popular manga with a known chapter count, sorted by `id`):
+`data/seed.json` is committed. AniList gives no chapter count for ongoing series, so those (including `one-piece`) live in the hand-maintained `data/seed-overrides.json` with an approximate `total_chapters`; an override replaces a fetched record with the same `id`.
 
 ```sh
-go run ./cmd/seed -out data/seed.json -count 50
+go run ./cmd/seed -out data/seed.json -count 50   # fetch popular manga from AniList, then merge overrides
+go run ./cmd/seed -overrides-only                 # after editing overrides: re-merge into seed.json, no network
 ```
+
+The output is sorted by `id`. Delete `CATALOG_DB_PATH` afterwards so the catalog re-imports it.
 
 ## Ports
 

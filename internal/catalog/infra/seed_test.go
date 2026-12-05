@@ -123,6 +123,17 @@ func TestCommittedSeedMeetsSpec(t *testing.T) {
 	if len(genres) < 4 {
 		t.Errorf("seed has %d distinct genres, want at least 4", len(genres))
 	}
+	// The release demo (F04) updates one-piece, an ongoing series.
+	if !ids["one-piece"] {
+		t.Error("seed has no one-piece")
+	}
+	releasing := false
+	for _, m := range seed {
+		releasing = releasing || m.Status == "releasing"
+	}
+	if !releasing {
+		t.Error("seed has no manga with status releasing")
+	}
 
 	// The whole file must also import cleanly.
 	db := openCatalogDB(t)
