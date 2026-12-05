@@ -71,6 +71,7 @@ const (
 	DefaultMaxBackoff  = 10 * time.Second
 	DefaultDialTimeout = 5 * time.Second
 	DefaultAuthTimeout = 5 * time.Second
+	DefaultStableAfter = 5 * time.Second
 )
 
 // Client is one progress-sync connection. Set the exported fields before Run.
@@ -82,6 +83,9 @@ type Client struct {
 
 	MinBackoff, MaxBackoff   time.Duration
 	DialTimeout, AuthTimeout time.Duration
+	// StableAfter is how long a connection must stay up before the next
+	// reconnect starts again from MinBackoff.
+	StableAfter time.Duration
 
 	addr  string
 	token string
@@ -97,6 +101,7 @@ func New(addr, token string) *Client {
 		MaxBackoff:  DefaultMaxBackoff,
 		DialTimeout: DefaultDialTimeout,
 		AuthTimeout: DefaultAuthTimeout,
+		StableAfter: DefaultStableAfter,
 		addr:        addr,
 		token:       token,
 	}
@@ -124,11 +129,12 @@ func (c *Client) setState(s State) {
 // Run connects and keeps the connection up until ctx is cancelled (returns
 // nil) or the server rejects the token (returns ErrAuthRejected). After a
 // drop it waits MinBackoff, doubling up to MaxBackoff while attempts keep
-// failing; a session that reached Connected resets the wait.
+// failing; only a connection that stayed up for StableAfter resets the
+// wait, so a server that accepts and then drops at once is not hammered.
 func (c *Client) Run(ctx context.Context) error {
 	backoff := c.MinBackoff
 	for {
-		connected, err := c.connectOnce(ctx)
+		upFor, err := c.connectOnce(ctx)
 		if ctx.Err() != nil {
 			c.setState(State{Status: Disconnected})
 			return nil
@@ -137,7 +143,7 @@ func (c *Client) Run(ctx context.Context) error {
 			c.setState(State{Status: AuthFailed, Err: err.Error()})
 			return err
 		}
-		if connected {
+		if upFor >= c.StableAfter {
 			backoff = c.MinBackoff
 		}
 		msg := "connection closed"
@@ -168,14 +174,14 @@ type message struct {
 	Version   int    `json:"version"`
 }
 
-// connectOnce runs one connection until it ends. connected reports whether
-// it got as far as auth_ok.
-func (c *Client) connectOnce(ctx context.Context) (connected bool, err error) {
+// connectOnce runs one connection until it ends. upFor is how long it was
+// Connected (0 if it never got auth_ok).
+func (c *Client) connectOnce(ctx context.Context) (upFor time.Duration, err error) {
 	c.setState(State{Status: Connecting})
 	d := net.Dialer{Timeout: c.DialTimeout}
 	conn, err := d.DialContext(ctx, "tcp", c.addr)
 	if err != nil {
-		return false, fmt.Errorf("dial: %w", err)
+		return 0, fmt.Errorf("dial: %w", err)
 	}
 	defer conn.Close()
 	// Unblock the reader when ctx is cancelled.
@@ -188,26 +194,27 @@ func (c *Client) connectOnce(ctx context.Context) (connected bool, err error) {
 	}{"auth", c.token})
 	_ = conn.SetDeadline(time.Now().Add(c.AuthTimeout))
 	if _, err := conn.Write(append(auth, '\n')); err != nil {
-		return false, fmt.Errorf("send auth: %w", err)
+		return 0, fmt.Errorf("send auth: %w", err)
 	}
 
 	sc := bufio.NewScanner(conn)
 	if !sc.Scan() {
-		return false, readErr(sc, "auth reply")
+		return 0, readErr(sc, "auth reply")
 	}
 	var m message
 	if err := json.Unmarshal(sc.Bytes(), &m); err != nil {
-		return false, fmt.Errorf("auth reply: %w", err)
+		return 0, fmt.Errorf("auth reply: %w", err)
 	}
 	switch m.Type {
 	case "auth_ok":
 	case "auth_error":
-		return false, fmt.Errorf("%w: %s", ErrAuthRejected, m.Message)
+		return 0, fmt.Errorf("%w: %s", ErrAuthRejected, m.Message)
 	default:
-		return false, fmt.Errorf("auth reply: unexpected type %q", m.Type)
+		return 0, fmt.Errorf("auth reply: unexpected type %q", m.Type)
 	}
 	_ = conn.SetDeadline(time.Time{})
 	c.setState(State{Status: Connected, SessionID: m.SessionID})
+	connectedAt := time.Now()
 
 	for sc.Scan() {
 		var ev message
@@ -218,7 +225,7 @@ func (c *Client) connectOnce(ctx context.Context) (connected bool, err error) {
 			c.OnEvent(Event{MangaID: ev.MangaID, Chapter: ev.Chapter, Status: ev.Status, Version: ev.Version})
 		}
 	}
-	return true, readErr(sc, "read")
+	return time.Since(connectedAt), readErr(sc, "read")
 }
 
 func readErr(sc *bufio.Scanner, what string) error {
