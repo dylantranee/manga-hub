@@ -70,6 +70,35 @@ func TestEventForMangaNotShownIsUnknown(t *testing.T) {
 	}
 }
 
+func TestReloadWithOlderVersionKeepsNewerEvent(t *testing.T) {
+	m := shown()
+	m.ApplyEvent(syncclient.Event{MangaID: "one-piece", Chapter: 30, Status: "reading", Version: 3})
+
+	// A GET /api/library answered before the update was committed.
+	m.Set([]api.Entry{
+		{MangaID: "one-piece", Title: "One Piece", Status: "reading", CurrentChapter: 25, TotalChapters: 1100, Version: 2},
+		{MangaID: "naruto", Title: "Naruto", Status: "completed", CurrentChapter: 700, TotalChapters: 700, Version: 5},
+	})
+
+	if e := onePiece(t, m); e.CurrentChapter != 30 || e.Version != 3 {
+		t.Fatalf("entry = %+v, want chapter 30 version 3 kept", e)
+	}
+}
+
+func TestReloadWithNewerVersionReplacesAndDropsRemoved(t *testing.T) {
+	m := shown()
+
+	m.Set([]api.Entry{
+		{MangaID: "one-piece", Title: "One Piece", Status: "completed", CurrentChapter: 1100, TotalChapters: 1100, Version: 9},
+	})
+
+	got := m.Entries()
+	want := api.Entry{MangaID: "one-piece", Title: "One Piece", Status: "completed", CurrentChapter: 1100, TotalChapters: 1100, Version: 9}
+	if len(got) != 1 || got[0] != want {
+		t.Fatalf("entries = %+v, want only %+v", got, want)
+	}
+}
+
 func TestUpsertAddsNewEntryAndReplacesOnlyWithNewerVersion(t *testing.T) {
 	m := shown()
 

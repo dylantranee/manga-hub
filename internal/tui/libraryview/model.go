@@ -38,9 +38,19 @@ type Model struct {
 	entries []api.Entry
 }
 
-// Set replaces the shown entries, for example after GET /api/library.
+// Set replaces the shown entries, for example after GET /api/library. The
+// new list decides which manga are shown and in what order, but where the
+// shown entry has a higher version (a live event that arrived while the
+// list was loading) the shown entry is kept.
 func (m *Model) Set(entries []api.Entry) {
-	m.entries = append([]api.Entry(nil), entries...)
+	next := make([]api.Entry, len(entries))
+	for i, e := range entries {
+		if j := m.index(e.MangaID); j >= 0 && m.entries[j].Version > e.Version {
+			e = m.entries[j]
+		}
+		next[i] = e
+	}
+	m.entries = next
 }
 
 // Entries returns a copy of the shown entries in display order.
