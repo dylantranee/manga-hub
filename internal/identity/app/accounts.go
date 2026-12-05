@@ -14,11 +14,20 @@ type Accounts struct {
 	users  domain.UserRepository
 	hasher domain.PasswordHasher
 	tokens domain.TokenIssuer
+	// dummyHash is checked when the username is unknown, so that login takes
+	// about as long as for a wrong password and does not reveal which
+	// usernames exist.
+	dummyHash string
 }
 
-// NewAccounts wires the use cases to their ports.
-func NewAccounts(users domain.UserRepository, hasher domain.PasswordHasher, tokens domain.TokenIssuer) *Accounts {
-	return &Accounts{users: users, hasher: hasher, tokens: tokens}
+// NewAccounts wires the use cases to their ports. It hashes a dummy password
+// once with hasher, at the hasher's configured cost.
+func NewAccounts(users domain.UserRepository, hasher domain.PasswordHasher, tokens domain.TokenIssuer) (*Accounts, error) {
+	dummy, err := hasher.Hash("dummy-password-for-timing")
+	if err != nil {
+		return nil, err
+	}
+	return &Accounts{users: users, hasher: hasher, tokens: tokens, dummyHash: dummy}, nil
 }
 
 // Login checks the credentials and returns a signed token with the user.
@@ -31,6 +40,7 @@ func (a *Accounts) Login(ctx context.Context, username, password string) (string
 	}
 	u, err := a.users.FindByUsername(ctx, username)
 	if errors.Is(err, domain.ErrUserNotFound) {
+		a.hasher.Matches(a.dummyHash, password) // equalize timing; result ignored
 		return "", domain.User{}, domain.ErrInvalidCredentials
 	}
 	if err != nil {

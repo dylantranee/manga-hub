@@ -34,7 +34,10 @@ func openUsers(t *testing.T, path string) (*sql.DB, *infra.UserRepository) {
 func TestRegisteredPasswordIsStoredAsBcryptHash(t *testing.T) {
 	db, repo := openUsers(t, filepath.Join(t.TempDir(), "backend.db"))
 	defer db.Close()
-	accounts := app.NewAccounts(repo, infra.NewBcryptHasher(bcrypt.MinCost), infra.NewTokenService([]byte("k"), time.Hour))
+	accounts, err := app.NewAccounts(repo, infra.NewBcryptHasher(bcrypt.MinCost), infra.NewTokenService([]byte("k"), time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
 	if _, err := accounts.Register(context.Background(), "alice", "secret123"); err != nil {
 		t.Fatal(err)
 	}

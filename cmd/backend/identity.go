@@ -12,5 +12,5 @@ func newAccounts(db *sql.DB, tokens *identityinfra.TokenService, bcryptCost int)
 	if err := identityinfra.Migrate(db); err != nil {
 		return nil, err
 	}
-	return identityapp.NewAccounts(identityinfra.NewUserRepository(db), identityinfra.NewBcryptHasher(bcryptCost), tokens), nil
+	return identityapp.NewAccounts(identityinfra.NewUserRepository(db), identityinfra.NewBcryptHasher(bcryptCost), tokens)
 }
