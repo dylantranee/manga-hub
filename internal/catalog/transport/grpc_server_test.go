@@ -126,15 +126,26 @@ func TestServerGetMangaUnknownIDIsNotFound(t *testing.T) {
 	if !errors.Is(err, domain.ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
+	if got, want := err.Error(), "manga not found: no-such-id"; got != want {
+		t.Fatalf("err text = %q, want %q", got, want)
+	}
 }
 
 func TestServerUpdateChaptersNotGreaterIsInvalidAndKeepsCount(t *testing.T) {
 	c := newCatalog(t)
 	ctx := context.Background()
 
+	wantText := map[int]string{
+		1100: "invalid argument: total_chapters 1100 is not greater than current 1100",
+		1099: "invalid argument: total_chapters 1099 is not greater than current 1100",
+	}
 	for _, total := range []int{1100, 1099} {
-		if _, err := c.UpdateChapters(ctx, "one-piece", total); !errors.Is(err, domain.ErrInvalidArgument) {
+		_, err := c.UpdateChapters(ctx, "one-piece", total)
+		if !errors.Is(err, domain.ErrInvalidArgument) {
 			t.Fatalf("UpdateChapters(%d) err = %v, want ErrInvalidArgument", total, err)
+		}
+		if err.Error() != wantText[total] {
+			t.Fatalf("UpdateChapters(%d) err text = %q, want %q", total, err.Error(), wantText[total])
 		}
 	}
 	got, err := c.GetManga(ctx, "one-piece")

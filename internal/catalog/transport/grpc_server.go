@@ -3,6 +3,7 @@ package transport
 import (
 	"context"
 	"errors"
+	"strings"
 
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
@@ -64,16 +65,22 @@ func (s *CatalogServer) UpdateChapters(ctx context.Context, req *catalogv1.Updat
 	return &catalogv1.UpdateChaptersResponse{Manga: toProto(m)}, nil
 }
 
-// toStatus maps domain errors to gRPC statuses (docs/CONTRACTS.md).
+// toStatus maps domain errors to gRPC statuses (docs/CONTRACTS.md). The
+// status code already carries the sentinel, so its text is stripped from the
+// message; the client adds it back when mapping the code.
 func toStatus(err error) error {
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
-		return status.Error(codes.NotFound, err.Error())
+		return status.Error(codes.NotFound, detail(err, domain.ErrNotFound))
 	case errors.Is(err, domain.ErrInvalidArgument):
-		return status.Error(codes.InvalidArgument, err.Error())
+		return status.Error(codes.InvalidArgument, detail(err, domain.ErrInvalidArgument))
 	default:
 		return status.Error(codes.Internal, err.Error())
 	}
+}
+
+func detail(err, sentinel error) string {
+	return strings.TrimPrefix(err.Error(), sentinel.Error()+": ")
 }
 
 func toProto(m domain.Manga) *catalogv1.Manga {
