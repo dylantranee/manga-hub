@@ -50,17 +50,19 @@ var _ domain.Catalog = (*MangaRepository)(nil)
 
 const mangaColumns = `id, title, author, genres, status, total_chapters, description`
 
-// SearchManga returns manga whose title or author contains query, ignoring
-// case, ordered by title. An empty query matches everything.
+// SearchManga returns manga whose title or author contains query literally,
+// ignoring ASCII case, ordered by title. An empty query matches everything.
 func (r *MangaRepository) SearchManga(ctx context.Context, query string, limit int) ([]domain.Manga, error) {
 	if limit <= 0 {
 		limit = DefaultSearchLimit
 	}
 	limit = min(limit, MaxSearchLimit)
-	pattern := "%" + escapeLike(strings.ToLower(query)) + "%"
+	// SQLite's LIKE ignores case for ASCII letters only; other characters
+	// match exactly as typed.
+	pattern := "%" + escapeLike(query) + "%"
 	rows, err := r.db.QueryContext(ctx, `
 		SELECT `+mangaColumns+` FROM manga
-		WHERE lower(title) LIKE ?1 ESCAPE '\' OR lower(author) LIKE ?1 ESCAPE '\'
+		WHERE title LIKE ?1 ESCAPE '\' OR author LIKE ?1 ESCAPE '\'
 		ORDER BY title COLLATE NOCASE, id
 		LIMIT ?2`, pattern, limit)
 	if err != nil {

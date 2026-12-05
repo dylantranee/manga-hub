@@ -25,5 +25,41 @@
     "status": "finished",
     "total_chapters": 116,
     "description": "Equivalent exchange."
+  },
+  {
+    "id": "100-percent",
+    "title": "100% Sensei",
+    "author": "Fixture Author",
+    "genres": ["Comedy"],
+    "status": "finished",
+    "total_chapters": 40,
+    "description": "Percent sign in the title."
+  },
+  {
+    "id": "1000-nights",
+    "title": "1000 Nights",
+    "author": "Fixture Author",
+    "genres": ["Drama"],
+    "status": "finished",
+    "total_chapters": 12,
+    "description": "Matches 100% only if % is a wildcard."
+  },
+  {
+    "id": "zero-day",
+    "title": "Zero_Day",
+    "author": "Fixture Author",
+    "genres": ["Thriller"],
+    "status": "finished",
+    "total_chapters": 9,
+    "description": "Underscore in the title."
+  },
+  {
+    "id": "ooku",
+    "title": "Ōoku",
+    "author": "Fumi Yoshinaga",
+    "genres": ["Drama"],
+    "status": "finished",
+    "total_chapters": 84,
+    "description": "Non-ASCII title."
   }
 ]

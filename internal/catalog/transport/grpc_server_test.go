@@ -107,6 +107,35 @@ func TestServerSearchMatchesAuthorCaseInsensitively(t *testing.T) {
 	}
 }
 
+func TestServerSearchMatchesWildcardCharactersLiterally(t *testing.T) {
+	c := newCatalog(t)
+	cases := map[string][]string{
+		"100%": {"100-percent"},
+		"_":    {"zero-day"},
+	}
+	for q, want := range cases {
+		got, err := c.SearchManga(context.Background(), q, 10)
+		if err != nil {
+			t.Fatalf("SearchManga(%q): %v", q, err)
+		}
+		if !sameIDs(ids(got), want) {
+			t.Errorf("SearchManga(%q) ids = %v, want %v", q, ids(got), want)
+		}
+	}
+}
+
+func TestServerSearchMatchesNonASCIITitleWithExactCase(t *testing.T) {
+	c := newCatalog(t)
+
+	got, err := c.SearchManga(context.Background(), "Ōoku", 10)
+	if err != nil {
+		t.Fatalf("SearchManga: %v", err)
+	}
+	if !sameIDs(ids(got), []string{"ooku"}) {
+		t.Fatalf("ids = %v, want [ooku]", ids(got))
+	}
+}
+
 func TestServerSearchWithNoMatchReturnsEmptyList(t *testing.T) {
 	c := newCatalog(t)
 
