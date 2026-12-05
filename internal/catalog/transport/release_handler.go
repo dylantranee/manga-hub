@@ -2,6 +2,7 @@ package transport
 
 import (
 	"errors"
+	"math"
 	"net/http"
 
 	"github.com/gin-gonic/gin"
@@ -44,8 +45,9 @@ func RegisterReleaseRoute(r gin.IRoutes, requireUser, requireAdmin gin.HandlerFu
 			httpx.Error(c, http.StatusBadRequest, "invalid_body", err.Error())
 			return
 		}
-		if body.TotalChapters == nil || *body.TotalChapters <= 0 {
-			httpx.Error(c, http.StatusBadRequest, "invalid_chapter", "total_chapters must be a positive integer")
+		// The proto field is int32; larger values would wrap silently.
+		if body.TotalChapters == nil || *body.TotalChapters <= 0 || *body.TotalChapters > math.MaxInt32 {
+			httpx.Error(c, http.StatusBadRequest, "invalid_chapter", "total_chapters must be a positive 32-bit integer")
 			return
 		}
 		m, err := uc.Release(c.Request.Context(), c.Param("id"), *body.TotalChapters)

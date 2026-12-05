@@ -1,6 +1,7 @@
 package main
 
 import (
+	"io"
 	"log/slog"
 	"net/http"
 
@@ -11,6 +12,7 @@ import (
 	discussiontransport "github.com/dylantranee/manga-hub/internal/discussion/transport"
 	identitydomain "github.com/dylantranee/manga-hub/internal/identity/domain"
 	identitytransport "github.com/dylantranee/manga-hub/internal/identity/transport"
+	"github.com/dylantranee/manga-hub/internal/platform/httpx"
 )
 
 type routerDeps struct {
@@ -21,7 +23,13 @@ type routerDeps struct {
 
 func newRouter(d routerDeps) *gin.Engine {
 	r := gin.New()
-	r.Use(gin.Recovery(), logErrors(d.Log))
+	r.Use(logErrors(d.Log), gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, err any) {
+		d.Log.Error("panic in handler", "method", c.Request.Method, "path", c.FullPath(), "panic", err)
+		httpx.Error(c, http.StatusInternalServerError, "internal", "internal error")
+	}))
+	r.NoRoute(func(c *gin.Context) {
+		httpx.Error(c, http.StatusNotFound, "not_found", "no such route")
+	})
 	r.GET("/api/health", func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})

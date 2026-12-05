@@ -55,7 +55,7 @@ Errors use one envelope and these statuses:
 | 400 | invalid input |
 | 401 | missing or invalid token |
 | 403 | authenticated but not allowed (for example non-admin release) |
-| 404 | unknown manga or library entry |
+| 404 | unknown manga, library entry or route |
 | 409 | username taken, manga already in library |
 | 500 | unexpected server error (code `internal`) |
 | 501 | feature placeholder not yet implemented |
@@ -75,7 +75,7 @@ Authorization: Bearer <admin jwt>
 200 {"manga": {"id":"one-piece","title":"One Piece","author":"...","genres":["..."],"status":"...","total_chapters":1101,"description":"..."}}
 ```
 
-`total_chapters` must be a positive integer (400 `invalid_chapter`); the catalog rejects a count not greater than the current one (400 `invalid_argument`). Order: verify token, check admin (403), validate body, gRPC `UpdateChapters`, then `ChapterNotifier`. A notifier failure is logged and does not fail the release.
+`total_chapters` must be a positive integer no larger than 2147483647, the proto `int32` range (400 `invalid_chapter`); the catalog rejects a count not greater than the current one (400 `invalid_argument`). Order: verify token, check admin (403), validate body, gRPC `UpdateChapters`, then `ChapterNotifier`. A notifier failure is logged and does not fail the release.
 
 ## TCP progress sync (`TCP_ADDR`)
 
