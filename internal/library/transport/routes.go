@@ -7,7 +7,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 
-	catalogtransport "github.com/dylantranee/manga-hub/internal/catalog/transport"
+	catalogdomain "github.com/dylantranee/manga-hub/internal/catalog/domain"
 	identitytransport "github.com/dylantranee/manga-hub/internal/identity/transport"
 	"github.com/dylantranee/manga-hub/internal/library/app"
 	"github.com/dylantranee/manga-hub/internal/library/domain"
@@ -115,7 +115,12 @@ func writeError(c *gin.Context, err error) {
 		httpx.Error(c, http.StatusConflict, "already_in_library", "manga already in library")
 	case errors.Is(err, domain.ErrEntryNotFound):
 		httpx.Error(c, http.StatusNotFound, "entry_not_found", "manga not in your library")
+	case errors.Is(err, catalogdomain.ErrNotFound):
+		httpx.Error(c, http.StatusNotFound, "manga_not_found", "manga not found")
+	case errors.Is(err, catalogdomain.ErrUnavailable):
+		httpx.Error(c, http.StatusServiceUnavailable, "catalog_unavailable", "catalog service unavailable, try again")
 	default:
-		catalogtransport.WriteCatalogError(c, err)
+		_ = c.Error(err)
+		httpx.Error(c, http.StatusInternalServerError, "internal", "internal error")
 	}
 }
