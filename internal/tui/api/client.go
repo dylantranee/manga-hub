@@ -197,6 +197,21 @@ func (c *Client) UpdateProgress(ctx context.Context, mangaID string, chapter int
 	return out.Entry, err
 }
 
+type releaseBody struct {
+	TotalChapters int `json:"total_chapters"`
+}
+
+// Release sets mangaID's total chapter count to total (admin only) and
+// returns the updated manga. A non-admin token gets a 403 *Error.
+func (c *Client) Release(ctx context.Context, mangaID string, total int) (Manga, error) {
+	var out struct {
+		Manga Manga `json:"manga"`
+	}
+	_, err := c.do(ctx, http.MethodPost, "/api/admin/manga/"+url.PathEscape(mangaID)+"/release",
+		releaseBody{total}, &out, nil)
+	return out.Manga, err
+}
+
 // do sends one request. body, when non-nil, is sent as JSON; a 2xx response
 // is decoded into out. extra headers are added to the request.
 func (c *Client) do(ctx context.Context, method, path string, body, out any, extra http.Header) (http.Header, error) {
