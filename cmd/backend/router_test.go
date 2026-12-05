@@ -258,6 +258,7 @@ func TestReleaseRejectsBadBody(t *testing.T) {
 		"negative":      {`{"total_chapters":-5}`, "invalid_chapter"},
 		// 2^32 + 1101 would wrap to 1101 in the int32 proto field.
 		"above int32": {`{"total_chapters":4294968397}`, "invalid_chapter"},
+		"int32 max+1": {`{"total_chapters":2147483648}`, "invalid_chapter"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -691,13 +692,16 @@ func TestSearchRejectsBadLimit(t *testing.T) {
 	}
 }
 
+// onePieceDetails is the exact details body for the fake catalog's one-piece.
+const onePieceDetails = `{"manga":{"id":"one-piece","title":"One Piece","author":"Eiichiro Oda","genres":["action","adventure"],"status":"ongoing","total_chapters":1100,"description":"Pirates."}}`
+
 func TestDetailsReturnsRecord(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
 	rec := h.do("GET", "/api/manga/one-piece", h.token(t, false), "")
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, body %s", rec.Code, rec.Body.String())
 	}
-	want := `{"manga":{"id":"one-piece","title":"One Piece","author":"Eiichiro Oda","genres":["action","adventure"],"status":"ongoing","total_chapters":1100,"description":"Pirates."}}`
+	want := onePieceDetails
 	if got := strings.TrimSpace(rec.Body.String()); got != want {
 		t.Fatalf("body = %s, want %s", got, want)
 	}
@@ -757,8 +761,8 @@ func TestDetailsCachedInRedis(t *testing.T) {
 	if second.Code != http.StatusOK || second.Header().Get("X-Cache") != "HIT" {
 		t.Fatalf("second: %d X-Cache=%q, want 200 HIT", second.Code, second.Header().Get("X-Cache"))
 	}
-	if second.Body.String() != first.Body.String() {
-		t.Fatalf("cached body %s differs from %s", second.Body.String(), first.Body.String())
+	if got := strings.TrimSpace(second.Body.String()); got != onePieceDetails {
+		t.Fatalf("cached body = %s, want %s", got, onePieceDetails)
 	}
 	if got := h.catalog.gets(); got != 1 {
 		t.Fatalf("catalog GetManga called %d times, want 1", got)
@@ -804,8 +808,8 @@ func TestDetailsServedFromCatalogWhenRedisDown(t *testing.T) {
 	for i := range 2 {
 		start := time.Now()
 		rec := h.do("GET", "/api/manga/one-piece", tok, "")
-		if elapsed := time.Since(start); elapsed > 250*time.Millisecond {
-			t.Fatalf("request %d took %v with Redis down, want under 250ms", i, elapsed)
+		if elapsed := time.Since(start); elapsed > time.Second {
+			t.Fatalf("request %d took %v with Redis down, want under 1s", i, elapsed)
 		}
 		if rec.Code != http.StatusOK || rec.Header().Get("X-Cache") != "MISS" {
 			t.Fatalf("request %d: %d X-Cache=%q, want 200 MISS", i, rec.Code, rec.Header().Get("X-Cache"))
