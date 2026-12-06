@@ -1,0 +1,89 @@
+# MangaHub live demo script
+
+The run order for the live demo (Wed 23 Dec). It covers every row marked **Demo** in [TEST-MATRIX.md](TEST-MATRIX.md), which are the spec's "Show:" items. Each owner presents and explains their own parts. The Row column keeps the matrix and report traceable. The Concept column names the spec's "key concept being assessed" that each step shows; say it out loud as you point it out.
+
+Steps marked **Khoi** depend on the Discussion, Notifications and Connection Status screens; Khoi fills in their exact keys in his PR. Everything else runs on `main` today.
+
+Total time is about 18 minutes. If the slot is shorter, cut the parts marked *optional* first (Redis is an optional extension in the spec).
+
+## Before the demo
+
+1. Pull `main` and check that `.env` sets `JWT_SECRET` and `ADMIN_PASSWORD`.
+2. Start from an empty backend database so that registration is live: delete `var/backend.db*`. Keep `var/catalog.db`, or delete it too and let the catalog re-import the seed.
+3. Open seven terminals in the repository root and start them in this order:
+
+| Terminal | Command | Wait for |
+|---|---|---|
+| T0 Redis | `redis-server` | `Ready to accept connections` |
+| T1 Catalog | `go run ./cmd/catalog` | `catalog listening` |
+| T2 Backend | `go run ./cmd/backend` | `http listening`, `tcp sync listening` |
+| T3 TUI A | `go run ./cmd/tui` | Login screen |
+| T4 TUI B | `go run ./cmd/tui` | Login screen |
+| T5 TUI C | `go run ./cmd/tui` | Login screen |
+| T6 Commands | (spare, for `cmd/release`) | |
+
+Arrange A and B side by side, with C, T1 and T2 visible. Stop `brew services` Redis first if it is running, so T0 owns port 6379.
+
+## Act 1: accounts, HTTP and gRPC (Van, about 4 min)
+
+| Row | Do | Point out | Concept |
+|---|---|---|---|
+| F06-2 | Show T1 | The catalog is a separate process with its own SQLite (`db=./var/catalog.db`); the backend has no catalog database | gRPC service boundary |
+| F01-1 | In A, type `alice` / `alicepass1`, press Register, then Login | "Account alice created" (`POST`, 201), then the Manga Browser opens (`POST` login, 200 with a JWT). The password is stored as a bcrypt hash | HTTP methods, status codes, JWT |
+| F01-2 | In B, log in as `alice` with a wrong password | A red error (401), and B stays on Login. Then log in correctly | Status codes |
+| F01-1 | In C, register and log in as `bob` / `bobpass12` | Second account for the privacy checks | |
+| F01-6 | In T6: `curl -i localhost:8080/api/library` | `401` with `{"error":{"code":"unauthorized","message":"missing bearer token"}}`. The TUI sends `Authorization: Bearer <JWT>` on every call; the server takes the user from the token (HS256, user ID and `is_admin` in its claims) | JWT |
+| F02-1, F06-3 | In A, search `one`, press Down, move with the arrow keys | Matching list (`GET`). T1 logs an `rpc` line for `SearchManga`: Gin is a gRPC client of the catalog | Request/response, typed RPC |
+| F06-1 | Open `proto/catalog/v1/catalog.proto` in an editor | `SearchManga`, `GetManga`, `UpdateChapters`. `catalog.pb.go` and `catalog_grpc.pb.go` are generated from it (`go generate ./proto/...`); both processes use those typed stubs, not JSON | `.proto` contract, generated stubs |
+| F02-2, F07-1 | Press Enter on One Piece, Esc, Enter again | Title, author, genres, status, 1200 chapters, description. `X-Cache: MISS`, then `HIT`: a MISS reads through gRPC and stores a copy, a HIT never reaches the catalog (only the first visit logs `GetManga` in T1). *Optional* (Redis) | Cache-aside |
+| F02-3 | Esc, search `zzzz` | "No results": 200 with an empty list, not an error | Status codes |
+
+## Act 2: library and progress sync over TCP (Van, about 3 min)
+
+| Row | Do | Point out | Concept |
+|---|---|---|---|
+| F03-1 | In A, open One Piece, press `a`, then F3 | One Piece in My Library, `plan-to-read`, chapter 0 (`POST`, 201) | HTTP methods |
+| F03-7 | In B, press F3 | B lists the same entry: same account. Each TUI keeps one long-lived TCP connection to the backend, authenticated with its JWT in the first message | Connection-oriented sockets |
+| F03-7 | In A, Enter on One Piece, set Chapter `25` and Status `reading`, Save | B updates on its own and shows "Synced from another session". The `PUT` writes SQLite first, then the server pushes the event. TCP is a byte stream, so each event is one JSON line ending in `\n` and the reader splits on newlines. The `version` field increases with each change, so stale events are ignored | Message framing, concurrent clients |
+| F03-8 | Show C (bob), F3 | Nothing arrived: the server routes the event only to alice's other sessions | Concurrent clients |
+| F03-6 | In A, set Chapter `-1`, Save; then `1201`, Save | Both rejected (400 `invalid_chapter`); nothing is saved and B does not change | Status codes |
+
+## Act 3: chapter release, notifications and cache (Khoi and Van, about 3 min)
+
+| Row | Do | Point out | Concept |
+|---|---|---|---|
+| F04-1, F04-2 | **Khoi:** subscribe A and B to notifications; leave C unsubscribed | Each TUI sends a UDP subscription datagram with its JWT; the server records the datagram's return address. No connection is opened | Datagrams, subscription addresses |
+| F04-8 | In T6: `go run ./cmd/release one-piece 1201` | "Released One Piece (one-piece): 1201 chapters". T1 logs `UpdateChapters`: admin endpoint → gRPC, then the UDP broadcast | Typed RPC |
+| F04-1, F04-2 | **Khoi:** show A, B and C | A and B show an in-app `new_chapter` notification; C shows nothing. Delivery is best-effort: a datagram can be lost and nothing retries it, so we do not claim guaranteed delivery | Datagrams, timeout/loss |
+| F07-2 | In A, open One Piece again | `X-Cache: MISS` and 1201 chapters: the release deleted the cached copy. Otherwise entries expire after the TTL (`CACHE_TTL`, 30s). The catalog SQLite stays the source of truth. *Optional* (Redis) | Invalidation, TTL, source of truth |
+| F06-4 | In T6: `go run ./cmd/release nope 5` | "manga not found": gRPC `NotFound` in T1, mapped to 404 by Gin | gRPC errors |
+| F04-4 | **Khoi:** close a subscribed TUI without unsubscribing, then `go run ./cmd/release one-piece 1202` | The backend logs the dead address and skips it; the other subscriber still gets the notification; the backend keeps running | Timeout/loss |
+
+## Act 4: live discussion over WebSocket (Khoi, about 3 min)
+
+| Row | Do | Point out | Concept |
+|---|---|---|---|
+| F05-1 | **Khoi:** A (alice) and C (bob) join `general` and exchange messages | Each client opened `GET /ws` with its JWT and the HTTP connection was upgraded. Each message appears immediately on the other side | HTTP upgrade, full-duplex |
+| F05-6 | **Khoi:** type in A while C sends | A stays responsive: both sides send at any time | Full-duplex |
+| F05-2 | **Khoi:** B joins another room | B sees nothing from `general`: the hub broadcasts per room | Connection lifecycle |
+| F05-4 | **Khoi:** quit C | The room shows bob left and the hub unregisters him; A keeps chatting. Compared with Act 2: both are long-lived connections, but TCP carries private progress sync and WebSocket carries shared chat | Connection lifecycle |
+| X-4 | **Khoi:** open Connection Status (F6) in A | TCP, UDP and WebSocket state | |
+
+## Act 5: faults and persistence (Van, about 4 min)
+
+| Row | Do | Point out | Concept |
+|---|---|---|---|
+| F07-4 | Ctrl+C in T0. In A, open One Piece | Still loads, `X-Cache: MISS`; T2 logs cache warnings. Redis is only a copy. Restart `redis-server`. *Optional* (Redis) | Source of truth |
+| F02-6, F06-6 | Ctrl+C in T1. In A, F2, search `one` | Within about 2s: "catalog service unavailable, try again" (503). Every catalog call carries a `GRPC_TIMEOUT` deadline, so a stopped service is a controlled error, not a hang. The TUI stays usable | Deadlines/errors |
+| F06-8 | Restart T1 (`go run ./cmd/catalog`), search again | Results within about a second; the gRPC client reconnects with no backend restart | Deadlines/errors |
+| F01-8 | Ctrl+C in T2, restart it. In A, F10, log in as `alice`, F3 | Login works and One Piece is still at chapter 25: accounts and libraries are in the backend SQLite | Persistence |
+| X-1 | (shown throughout) | Every screen is reachable by keyboard, and the help line at the bottom of each screen names its keys | |
+
+## If something goes wrong
+
+- **A TUI freezes or draws garbage:** quit it with Ctrl+C, start it again in the same terminal and log in. The account and library are kept.
+- **`cmd/release` says the count must be greater:** an earlier release already raised it, so use a higher number.
+- **"username taken" on register:** the backend database was not deleted before the demo. Log in instead.
+- **Ports in use:** a previous run is still going. Stop it, or check with `lsof -iTCP -sTCP:LISTEN -n -P | grep -E ':(8080|909[0-2]|6379)'`.
+
+Not part of the live demo: X-8 (fresh clone, follow the README), checked on 18 Dec.

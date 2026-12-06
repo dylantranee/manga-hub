@@ -3,7 +3,7 @@
 Every acceptance check, traced to the v3.0 spec and to the evidence that proves it. Use it three ways:
 
 - **Done-check for a PR:** a feature PR is complete when its rows have evidence.
-- **Demo script:** rows marked **Demo** are the spec's "Show:" items (section 3); run them live in this order.
+- **Demo script:** rows marked **Demo** are the spec's "Show:" items (section 3); [DEMO.md](DEMO.md) gives their live run order.
 - **Report section 3:** the test table is built from these rows, with the real observed result for each. Record observations only from actual runs (13 to 15 Dec), including failures.
 
 Columns:
