@@ -68,7 +68,12 @@ The output is sorted by `id`. Delete `CATALOG_DB_PATH` afterwards so the catalog
 
 ## Demo accounts
 
-TBD
+No user accounts ship with the repository; the backend database starts empty.
+
+- **Admin:** the backend creates `ADMIN_USERNAME` (default `admin`) with `ADMIN_PASSWORD` from `.env` at startup, if no account has that name yet. It never changes an existing account, so changing `ADMIN_PASSWORD` later has no effect until the backend database is deleted. With `ADMIN_PASSWORD` empty, no admin is created and `cmd/release` cannot log in. The admin can log in to the TUI like any user; admin actions go through `cmd/release`.
+- **Users:** register in the TUI Login screen. A username is 1 to 32 characters and case-insensitive (`Alice` and `alice` are the same account). A password is at least 8 characters and at most 72 bytes (the bcrypt limit).
+
+For multi-client demos, register two users (for example `alice` and `bob`) and log in to two TUIs as `alice` to show progress sync, and to a third as `bob` to show it stays private.
 
 ## Tests
 
@@ -79,4 +84,11 @@ go test -race ./...
 
 ## Known limitations
 
-TBD
+- **No admin screen in the TUI.** Chapter releases are made with `go run ./cmd/release` (see above). A release can only raise the chapter count.
+- **UDP notifications and WebSocket discussion are not merged yet.** The backend logs `udp notifications: placeholder, not listening`, `/ws` answers 501, and the TUI's F4 Discussion, F5 Notifications and F6 Status keys show "not available yet".
+- **No logout on the server.** F10 forgets the token in the TUI only; a token stays valid until it expires (`JWT_TTL`, default 24h).
+- **No way to remove a manga from a library** or to delete an account.
+- **Chapter counts of ongoing series are approximate.** AniList has none, so they come from `data/seed-overrides.json`.
+- **Run every program from the repository root.** `.env`, the default database paths and the TUI log (`var/tui.log`) are relative to the working directory.
+- **Redis is optional.** If it is down, manga details come straight from the catalog (`X-Cache: MISS`) and the backend logs cache warnings on each request.
+- **TUI text fields use terminal editing keys.** Ctrl+U clears a field; Shift+Delete and Cmd+Backspace do nothing in a terminal.
