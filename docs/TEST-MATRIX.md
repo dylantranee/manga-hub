@@ -61,15 +61,17 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 
 | ID | Check | Expected | Evidence | Demo |
 |---|---|---|---|---|
-| F04-1 | Two subscribed TUIs; admin triggers a release | Both show an in-app `new_chapter` notification | planned: UDP integration + manual | yes |
-| F04-2 | A third TUI that never subscribed, or unsubscribed | Receives nothing | planned: UDP integration | yes |
-| F04-3 | Subscribe with an invalid token | `error` reply; address not recorded | planned: UDP integration | |
-| F04-4 | One subscriber's address is dead | Logged and skipped; others still receive; server does not crash | planned: UDP integration | yes |
+| F04-1 | Two subscribed TUIs; admin triggers a release | Both show an in-app `new_chapter` notification | `TestAdminReleaseReachesUDPSubscribers`, `TestUDPSameUserSessionsAreIndependent` (notification/transport); manual verification with two TUIs pending K02 | yes |
+| F04-2 | A third TUI that never subscribed, or unsubscribed | Receives nothing | `TestUDPSameUserSessionsAreIndependent`, `TestUDPUnsubscribeChecksOwner`, `TestUDPConcurrentSubscriptionsAndBroadcasts` (notification/transport); manual TUI verification pending K02 | yes |
+| F04-3 | Subscribe with an invalid token | `error` reply; address not recorded | `TestUDPRejectsInvalidJWT` (notification/transport) | |
+| F04-4 | One subscriber's address is dead | Logged and skipped; others still receive; server does not crash | Closed receiver: `TestUDPContinuesAfterReceiverCloses`; socket write errors at both destinations and later delivery: `TestUDPWriteErrorsTryEverySubscriberAndKeepServing` (notification/transport) | yes |
 | F04-5 | Release as non-admin | 403, catalog not called, nothing sent | `TestReleaseForbiddenForNonAdmin` | |
 | F04-6 | Release with bad body (missing, zero, negative, above int32, trailing data) | 400 | `TestReleaseRejectsBadBody` | |
 | F04-7 | Release unknown manga, count not greater than current, catalog down | 404, 400, 503; no notification | `TestReleaseMapsCatalogErrors`, `TestReleaseDoesNotNotifyWhenCatalogRejects` | |
 | F04-8 | Successful release | 200 with updated manga; notifier called once after `UpdateChapters` | `TestReleaseSucceedsAndNotifies`, `TestReleaseNotifiesAfterCatalogAcceptsIt`; demo trigger `go run ./cmd/release`: `TestReleaseLogsInAsConfiguredAdminAndReleases` (cmd/release), `TestReleaseSendsTotalChaptersAndDecodesManga` (tui/api) | yes |
 | F04-9 | Notifier fails during a release | Release still 200; failure logged | `TestReleaseSucceedsWhenNotifierFails` | |
+
+F04-4 evidence covers two cases. A send to a closed UDP receiver may still succeed, so the closed-receiver test checks delivery to the remaining subscriber and continued service. The oversized-datagram test checks real write errors, attempts to both destinations, and successful delivery on a subsequent broadcast. Evidence for a socket error at one destination and successful delivery to another in the same broadcast remains pending. Manual TUI verification is pending K02.
 
 ## F05 Live discussion (WebSocket)
 
