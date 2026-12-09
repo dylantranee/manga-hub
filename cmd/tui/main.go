@@ -18,6 +18,7 @@ import (
 	"github.com/dylantranee/manga-hub/internal/platform/config"
 	"github.com/dylantranee/manga-hub/internal/tui"
 	"github.com/dylantranee/manga-hub/internal/tui/api"
+	"github.com/dylantranee/manga-hub/internal/tui/notificationstui"
 	"github.com/dylantranee/manga-hub/internal/tui/screens"
 	"github.com/dylantranee/manga-hub/internal/tui/syncclient"
 )
@@ -142,9 +143,8 @@ func run() (err error) {
 	own := []tui.Screen{login, screens.NewBrowser(deps, details), details, library}
 
 	// ---- Partner screens (Khoi Nguyen): register Discussion, Notifications and Connection Status here. ----
-	// Contract-approved exception to ownership (docs/CONTRACTS.md, TUI): Khoi
-	// edits only this block, in his own PR. A partner screen is built from
-	// these values and nothing else:
+	// See docs/CONTRACTS.md for this block and the approved Notifications import.
+	// A partner screen is built from these values:
 	//
 	//	dispatch tui.Dispatcher - every widget update from a network goroutine goes through Dispatch
 	//	session  *tui.Session   - Token(), User(); OnLogin/OnLogout to start and stop the UDP and
@@ -159,6 +159,9 @@ func run() (err error) {
 	//
 	//	partner = append(partner, discussiontui.New(dispatch, session, shell, cfg, log, guard))
 	var partner []tui.Screen
+	notifications := notificationstui.New(dispatch, session, cfg.BackendUDPAddr(), log, guard)
+	defer notifications.Close()
+	partner = append(partner, notifications)
 	// ---- End of partner screens. ----
 
 	for _, sc := range append(own, partner...) {
