@@ -52,12 +52,15 @@ Arrange A and B side by side, with C, T1 and T2 visible. Stop `brew services` Re
 
 | Row | Do | Point out | Concept |
 |---|---|---|---|
-| F04-1, F04-2 | **Khoi:** subscribe A and B to notifications; leave C unsubscribed | Each TUI sends a UDP subscription datagram with its JWT; the server records the datagram's return address. No connection is opened | Datagrams, subscription addresses |
+| F04-1, F04-2 | **Khoi:** open Notifications with F5. Press `S` in A and B, wait for “Subscription acknowledged”, and leave C unsubscribed | Each subscribed TUI sends a UDP datagram with its JWT. The server records its source address, and the acknowledgement confirms the subscription request was processed | Datagrams, subscription addresses |
 | F04-8 | In T6: `go run ./cmd/release one-piece 1201` | "Released One Piece (one-piece): 1201 chapters". T1 logs `UpdateChapters`: admin endpoint → gRPC, then the UDP broadcast | Typed RPC |
-| F04-1, F04-2 | **Khoi:** show A, B and C | A and B show an in-app `new_chapter` notification; C shows nothing. Delivery is best-effort: a datagram can be lost and nothing retries it, so we do not claim guaranteed delivery | Datagrams, timeout/loss |
+| F04-1, F04-2 | **Khoi:** show A, B and C | A and B show the `new_chapter` notification. C is still unsubscribed and shows no notification. The TUI reports a timeout if an acknowledgement is lost, and notification delivery is best-effort | Datagrams, timeout/loss |
 | F07-2 | In A, open One Piece again | `X-Cache: MISS` and 1201 chapters: the release deleted the cached copy. Otherwise entries expire after the TTL (`CACHE_TTL`, 30s). The catalog SQLite stays the source of truth. *Optional* (Redis) | Invalidation, TTL, source of truth |
+| F04-2 | **Khoi:** return to F5 in A, press `U` and wait for “Not subscribed”, then run `go run ./cmd/release one-piece 1202` | B alone shows the next notification. A retains its earlier notification history | Unsubscribe and delivery isolation |
 | F06-4 | In T6: `go run ./cmd/release nope 5` | "manga not found": gRPC `NotFound` in T1, mapped to 404 by Gin | gRPC errors |
-| F04-4 | **Khoi:** close a subscribed TUI without unsubscribing, then `go run ./cmd/release one-piece 1202` | The backend logs the dead address and skips it; the other subscriber still gets the notification; the backend keeps running | Timeout/loss |
+| F04-4 | **Khoi:** subscribe A again, then terminate A abruptly in the demo environment. Run `go run ./cmd/release one-piece 1203` | B still receives the notification and the backend continues serving. UDP may report a successful write to A's former address. The backend logs actual write errors when the OS reports them | Timeout/loss |
+
+The UDP demo was exercised on the built TUI with automated keystrokes over Windows ConPTY, using an isolated catalog seeded at 1100 and releases 1101–1103. This terminal run also checked F10, re-login, and Ctrl+C cleanup. The test matrix records it separately from the simulated TUI tests.
 
 ## Act 4: live discussion over WebSocket (Khoi, about 3 min)
 
