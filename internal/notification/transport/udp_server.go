@@ -14,6 +14,8 @@ import (
 
 	catalogdomain "github.com/dylantranee/manga-hub/internal/catalog/domain"
 	identitydomain "github.com/dylantranee/manga-hub/internal/identity/domain"
+	"github.com/dylantranee/manga-hub/internal/notification/app"
+	"github.com/dylantranee/manga-hub/internal/notification/domain"
 )
 
 const (
@@ -22,25 +24,24 @@ const (
 	maxDatagramSize = 64 << 10
 	// datagramWriteTime bounds each socket write and the server's reply budget.
 	datagramWriteTime = 100 * time.Millisecond
-	// notificationTime caps the network I/O budget for a chapter release,
-	// including time spent waiting for the writer permit.
-	notificationTime = 500 * time.Millisecond
 )
 
 // UDPServer handles authenticated subscriptions and sends best-effort
-// new_chapter notifications from the same socket. It implements
-// catalogdomain.ChapterNotifier using the UDP wire format in docs/CONTRACTS.md.
+// new_chapter notifications from the same socket, using the UDP wire format in
+// docs/CONTRACTS.md. It implements catalogdomain.ChapterNotifier by delegating
+// to the notification use case (app.Notifier); this package owns only the
+// socket and the wire format.
 type UDPServer struct {
 	addr     string
 	verifier identitydomain.TokenVerifier
 	log      *slog.Logger
 
-	// mu protects the active socket and its subscriptions. Releasing it
-	// before network writes lets clients change subscriptions during a broadcast.
+	subs     *domain.Registry
+	notifier *app.Notifier
+
+	// mu protects the active socket.
 	mu   sync.Mutex
 	conn *net.UDPConn
-	// subscribers maps each source IP and port to its verified user ID.
-	subscribers map[netip.AddrPort]string
 
 	// Setting a write deadline affects the entire socket. A single permit
 	// keeps each deadline paired with its write and lets callers cancel their wait.
@@ -52,7 +53,15 @@ var _ catalogdomain.ChapterNotifier = (*UDPServer)(nil)
 // NewUDPServer creates a server for addr. Run binds the socket, and verifier
 // checks JWTs for subscribe and unsubscribe requests.
 func NewUDPServer(addr string, verifier identitydomain.TokenVerifier, log *slog.Logger) *UDPServer {
-	return &UDPServer{addr: addr, verifier: verifier, log: log, writer: make(chan struct{}, 1)}
+	s := &UDPServer{
+		addr:     addr,
+		verifier: verifier,
+		log:      log,
+		subs:     domain.NewRegistry(),
+		writer:   make(chan struct{}, 1),
+	}
+	s.notifier = app.NewNotifier(s.subs, s, log)
+	return s
 }
 
 // Run binds the socket, logs the bound address when ready, and serves until
@@ -78,7 +87,6 @@ func (s *UDPServer) Run(ctx context.Context) error {
 		return errors.New("udp notifications already running")
 	}
 	s.conn = conn
-	s.subscribers = make(map[netip.AddrPort]string)
 	s.mu.Unlock()
 
 	// Closing the socket wakes a blocked read when the context is canceled.
@@ -88,8 +96,8 @@ func (s *UDPServer) Run(ctx context.Context) error {
 		conn.Close()
 		s.mu.Lock()
 		s.conn = nil
-		s.subscribers = nil
 		s.mu.Unlock()
+		s.subs.Clear()
 	}()
 	s.log.Info("udp notifications listening", "addr", conn.LocalAddr().String())
 
@@ -115,7 +123,7 @@ type subscriptionRequest struct {
 }
 
 // handleDatagram verifies the JWT in a supported JSON request before changing
-// the registry. The source address identifies a session, so one user can
+// the subscriptions. The source address identifies a session, so one user can
 // subscribe independently from several sockets.
 func (s *UDPServer) handleDatagram(ctx context.Context, conn *net.UDPConn, addr netip.AddrPort, data []byte) {
 	var req subscriptionRequest
@@ -133,20 +141,14 @@ func (s *UDPServer) handleDatagram(ctx context.Context, conn *net.UDPConn, addr 
 		return
 	}
 
-	var reply []byte
-	s.mu.Lock()
+	reply := []byte(`{"type":"subscribed"}`)
 	if req.Type == "subscribe" {
-		s.subscribers[addr] = claims.UserID
-		reply = []byte(`{"type":"subscribed"}`)
+		s.subs.Subscribe(addr, claims.UserID)
 	} else {
 		// Acknowledge that the caller has no subscription at this address.
-		// If there is an entry owned by another user, it stays registered.
-		if s.subscribers[addr] == claims.UserID {
-			delete(s.subscribers, addr)
-		}
+		s.subs.Unsubscribe(addr, claims.UserID)
 		reply = []byte(`{"type":"unsubscribed"}`)
 	}
-	s.mu.Unlock()
 	s.sendReply(ctx, conn, addr, reply)
 }
 
@@ -168,58 +170,30 @@ type newChapterMessage struct {
 	Chapter int    `json:"chapter"`
 }
 
-// NotifyChapterReleased attempts to send new_chapter to a snapshot of the
-// subscribed addresses. The caller's context and notification budget can end
-// the broadcast early. Individual socket send errors are logged and skipped.
-// A successful write means the kernel accepted the datagram for sending.
+// NotifyChapterReleased sends new_chapter to every subscribed address through
+// app.Notifier. A successful write means the kernel accepted the datagram.
 func (s *UDPServer) NotifyChapterReleased(ctx context.Context, ev catalogdomain.ChapterReleased) error {
-	ctx, cancel := context.WithTimeout(ctx, notificationTime)
-	defer cancel()
+	return s.notifier.NotifyChapterReleased(ctx, ev)
+}
 
-	// An unsubscribe affects later snapshots. An in-flight broadcast may
-	// still send to that address.
+// Send implements app.Sender: it writes n to addr as one new_chapter datagram.
+// A socket error at addr is logged and returns nil; cancellation, a deadline
+// before writing, or a closed or missing socket is returned.
+func (s *UDPServer) Send(ctx context.Context, addr netip.AddrPort, n domain.NewChapter) error {
 	s.mu.Lock()
 	conn := s.conn
-	targets := make([]netip.AddrPort, 0, len(s.subscribers))
-	for addr := range s.subscribers {
-		targets = append(targets, addr)
-	}
 	s.mu.Unlock()
-	if conn == nil || len(targets) == 0 {
-		return nil
+	if conn == nil {
+		return net.ErrClosed
 	}
-
-	logSkipped := func(err error, count int, stage string) {
-		if errors.Is(err, context.DeadlineExceeded) {
-			s.log.Warn("udp notification broadcast deadline exceeded",
-				"manga_id", ev.MangaID, "skipped", count, "stage", stage)
-		}
-	}
-	if err := ctx.Err(); err != nil {
-		logSkipped(err, len(targets), "before_send")
-		return nil
-	}
-
-	data, err := json.Marshal(newChapterMessage{
+	// Marshal cannot fail: every field is a string or an int.
+	data, _ := json.Marshal(newChapterMessage{
 		Type:    "new_chapter",
-		MangaID: ev.MangaID,
-		Title:   ev.Title,
-		Chapter: ev.TotalChapters,
+		MangaID: n.MangaID,
+		Title:   n.Title,
+		Chapter: n.Chapter,
 	})
-	if err != nil {
-		return fmt.Errorf("encode new_chapter: %w", err)
-	}
-	for i, addr := range targets {
-		if err := ctx.Err(); err != nil {
-			logSkipped(err, len(targets)-i, "before_send")
-			break
-		}
-		if err := s.sendDatagram(ctx, conn, addr, data); err != nil {
-			logSkipped(err, len(targets)-i, "writer_permit")
-			break
-		}
-	}
-	return nil
+	return s.sendDatagram(ctx, conn, addr, data)
 }
 
 // sendDatagram holds the writer permit across the deadline change and socket
