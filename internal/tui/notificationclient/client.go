@@ -36,6 +36,13 @@ type State struct {
 	Revision uint64
 }
 
+// Receives reports whether alerts are shown in this state: after a subscribe
+// ACK, and while unconfirmed, because a lost or late ACK does not mean the
+// server failed to register the address.
+func (s State) Receives() bool {
+	return s.Status == Subscribed || s.Status == Unconfirmed
+}
+
 // Event is a chapter alert tagged with the local subscription revision.
 type Event struct {
 	MangaID  string
@@ -245,7 +252,7 @@ func (c *Client) handleMessage(msg message, pending string, active *socket) bool
 		}
 	case "new_chapter":
 		state := c.State()
-		if state.Status == Subscribed && msg.MangaID != "" && msg.Chapter > 0 && c.OnEvent != nil {
+		if state.Receives() && msg.MangaID != "" && msg.Chapter > 0 && c.OnEvent != nil {
 			c.OnEvent(Event{MangaID: msg.MangaID, Title: msg.Title, Chapter: msg.Chapter, Revision: state.Revision})
 		}
 	}

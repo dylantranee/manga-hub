@@ -202,10 +202,23 @@ func TestUDPClientIgnoresLateAcknowledgementOutsideRequest(t *testing.T) {
 		t.Fatal("subscribe was not accepted")
 	}
 	from := f.expectRequest(t, "subscribe")
-	f.expectState(t, notificationclient.Unconfirmed)
+	state := f.expectState(t, notificationclient.Unconfirmed)
 	f.send(t, from, subAck)
+	if f.client.State().Status != notificationclient.Unconfirmed {
+		t.Fatal("late acknowledgement changed the status")
+	}
+	// The ACK was late, but the server did register the address: its alerts
+	// are shown rather than silently dropped.
 	f.send(t, from, alert)
-	f.expectQuiet(t)
+	select {
+	case got := <-f.events:
+		want := notificationclient.Event{MangaID: "one-piece", Title: "One Piece", Chapter: 1101, Revision: state.Revision}
+		if got != want {
+			t.Fatalf("chapter event = %+v, want %+v", got, want)
+		}
+	case <-time.After(wait):
+		t.Fatal("alert dropped while the subscription was unconfirmed")
+	}
 	if !f.client.Unsubscribe() {
 		t.Fatal("unsubscribe after unconfirmed subscribe was not accepted")
 	}

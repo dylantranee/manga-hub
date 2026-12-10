@@ -112,7 +112,7 @@ func (s *Screen) onLogin(ev tui.LoginEvent) {
 	client.OnEvent = func(ev notificationclient.Event) {
 		s.dispatchFor(run, func() {
 			state := client.State()
-			if state.Status == notificationclient.Subscribed && state.Revision == ev.Revision {
+			if state.Receives() && state.Revision == ev.Revision {
 				s.addEvent(ev)
 			}
 		})
