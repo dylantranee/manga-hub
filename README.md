@@ -85,7 +85,7 @@ go test -race ./...
 ## Known limitations
 
 - **No admin screen in the TUI.** Chapter releases are made with `go run ./cmd/release` (see above). A release can only raise the chapter count.
-- **UDP notifications and WebSocket discussion are not merged yet.** The backend logs `udp notifications: placeholder, not listening`, `/ws` answers 501, and the TUI's F4 Discussion, F5 Notifications and F6 Status keys show "not available yet".
+- **WebSocket discussion is not merged yet.** `/ws` answers 501, and the TUI's F4 Discussion and F6 Status keys show "not available yet".
 - **No logout on the server.** F10 forgets the token in the TUI only; a token stays valid until it expires (`JWT_TTL`, default 24h).
 - **No way to remove a manga from a library** or to delete an account.
 - **Chapter counts of ongoing series are approximate.** AniList has none, so they come from `data/seed-overrides.json`.
