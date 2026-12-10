@@ -27,7 +27,12 @@ func newTokens() *identityinfra.TokenService {
 // startServer runs a server on 127.0.0.1:0 and stops it when the test ends.
 func startServer(t *testing.T, opts ...func(*transport.TCPServer)) *transport.TCPServer {
 	t.Helper()
-	log := slog.New(slog.NewTextHandler(io.Discard, nil))
+	return startServerWithLog(t, slog.New(slog.NewTextHandler(io.Discard, nil)), opts...)
+}
+
+// startServerWithLog is startServer with the server's logger supplied.
+func startServerWithLog(t *testing.T, log *slog.Logger, opts ...func(*transport.TCPServer)) *transport.TCPServer {
+	t.Helper()
 	srv := transport.NewTCPServer("127.0.0.1:0", newTokens(), log)
 	for _, o := range opts {
 		o(srv)
@@ -322,30 +327,79 @@ func TestTCPSlowSessionDoesNotBlockPublishOrOthers(t *testing.T) {
 
 // F03-11
 func TestTCPSessionThatStopsReadingIsClosedAfterWriteTimeout(t *testing.T) {
-	srv := startServer(t, func(s *transport.TCPServer) { s.WriteTimeout = 200 * time.Millisecond })
-	slow, _ := login(t, srv, "u_1")
+	drops := &dropRecorder{dropped: make(chan string, 8)}
+	srv := startServerWithLog(t, slog.New(drops), func(s *transport.TCPServer) { s.WriteTimeout = 200 * time.Millisecond })
+	slow, slowID := login(t, srv, "u_1")
 	fast, fastID := login(t, srv, "u_1")
 
-	// One event far larger than the socket buffers: the queue never fills,
-	// so only the write deadline can end the blocked write.
-	huge := onePieceEvent("u_1", fastID)
-	huge.MangaID = strings.Repeat("x", 32<<20)
-	publish(t, srv, huge)
+	// Feed the slow session 1 MiB events until the server drops it. However
+	// large the OS socket buffers are, they fill and a write blocks. One event
+	// per 20ms queues at most about 10 during one 200ms write, far below the
+	// 64-line queue, so only the write timeout can close the session.
+	big := onePieceEvent("u_1", fastID)
+	big.MangaID = strings.Repeat("x", 1<<20)
+	tick := time.NewTicker(20 * time.Millisecond)
+	defer tick.Stop()
+	giveUp := time.After(15 * time.Second)
+	for dropped := false; !dropped; {
+		select {
+		case reason := <-drops.dropped:
+			if reason != slowID {
+				t.Fatalf("server dropped session %s, want slow session %s", reason, slowID)
+			}
+			dropped = true
+		case <-tick.C:
+			publish(t, srv, big)
+		case <-giveUp:
+			t.Fatal("slow session never dropped after WriteTimeout")
+		}
+	}
 
-	time.Sleep(500 * time.Millisecond) // past WriteTimeout, slow client not reading
-
-	// Drain what was buffered: a closed session ends in EOF or reset,
-	// an open one blocks until the read deadline.
-	_ = slow.conn.SetReadDeadline(time.Now().Add(3 * time.Second))
+	// The client sees the close: it drains what was buffered, then gets EOF
+	// or a reset, not a read timeout.
+	_ = slow.conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 	_, err := io.Copy(io.Discard, slow.conn)
 	if ne, ok := err.(net.Error); ok && ne.Timeout() {
-		t.Fatal("slow session still open after WriteTimeout")
+		t.Fatal("slow session still open after the server dropped it")
 	}
 
 	publish(t, srv, onePieceEvent("u_1", ""))
 	if got := fast.readLine(); got != onePiece25 {
 		t.Fatalf("fast session got %s, want %s", got, onePiece25)
 	}
+}
+
+// dropRecorder is a slog.Handler that reports the session_id of every
+// session the server drops after a failed write. A drop for being too slow
+// (queue full) is reported as "too slow: <id>" so the test can tell them apart.
+type dropRecorder struct {
+	dropped chan string
+}
+
+func (*dropRecorder) Enabled(context.Context, slog.Level) bool { return true }
+func (d *dropRecorder) WithAttrs([]slog.Attr) slog.Handler     { return d }
+func (d *dropRecorder) WithGroup(string) slog.Handler          { return d }
+
+func (d *dropRecorder) Handle(_ context.Context, r slog.Record) error {
+	var prefix string
+	switch r.Message {
+	case "tcp write failed, dropping session":
+	case "tcp session too slow, dropping":
+		prefix = "too slow: "
+	default:
+		return nil
+	}
+	r.Attrs(func(a slog.Attr) bool {
+		if a.Key == "session_id" {
+			select {
+			case d.dropped <- prefix + a.Value.String():
+			default:
+			}
+			return false
+		}
+		return true
+	})
+	return nil
 }
 
 func TestTCPShutdownClosesSessionsAndReturns(t *testing.T) {
