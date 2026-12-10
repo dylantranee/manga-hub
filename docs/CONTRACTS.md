@@ -147,7 +147,7 @@ Authorization: Bearer <admin jwt>
 
 ## WebSocket discussion (`GET /ws` on `HTTP_ADDR`), owner Khoi Nguyen
 
-- Gorilla WebSocket. The handshake carries `Authorization: Bearer <token>`; the shared JWT middleware rejects it with 401 before upgrading.
+- Gorilla WebSocket. The handshake carries `Authorization: Bearer <token>`; the shared JWT middleware rejects a missing, invalid or expired token with 401 before upgrading. JWT expiry is checked at the handshake. An open connection keeps the identity verified at upgrade until it disconnects.
 - Client to server:
 
 ```json
@@ -166,7 +166,11 @@ Authorization: Bearer <admin jwt>
 ```
 
 - Membership is enforced server-side: a `chat` for a room the connection has not joined is rejected, and messages in room X never reach room Y.
-- Disconnected clients are unregistered and their rooms notified with `left`.
+- Membership belongs to a connection. One connection may join several rooms, and connections using the same JWT join and leave independently. The server uses the verified username for `user` and sets `ts` on chat events in Unix seconds. The server ignores client-supplied identity and timestamps.
+- A first `join` sends `joined` to the room, including the sender. A duplicate `join` confirms membership to the sender only. A successful `leave` sends `left` to the remaining members and to the sender as an acknowledgement. Chat is echoed to the sender. A connection outside the room receives an `error` for a rejected `chat` or `leave`.
+- The server removes a disconnected client from every room and sends one `left` to the remaining members of each room. Membership changes and event enqueue are ordered together. An event queued before a client leaves may still arrive. Delivery can end early if a connection fails, its queue fills, or the backend shuts down. There is no stored history or replay.
+- Send one JSON object per UTF-8 WebSocket text message. Room names are trimmed, case-sensitive, capped at 64 bytes and must contain no control characters. Chat text must contain a non-whitespace character and fit within 4 KiB after JSON decoding. Malformed JSON or invalid commands receive `error`. Invalid UTF-8 text closes the connection with code 1007. A message larger than 32 KiB closes it with code 1009.
+- The server sends Ping every 20 seconds and closes an unresponsive connection after the 60-second read deadline. Clients must keep reading so their WebSocket library can answer Ping with Pong. Handshake and write deadlines are 5 seconds. Each connection can queue 64 outgoing events. If its queue fills, the server closes that connection so it cannot hold up the room.
 
 ## gRPC catalog (`GRPC_ADDR`)
 
@@ -228,11 +232,13 @@ func (s *UDPServer) Run(ctx context.Context) error // blocks until ctx is cancel
 func (s *UDPServer) NotifyChapterReleased(ctx context.Context, ev catalogdomain.ChapterReleased) error
 ```
 
-WebSocket discussion (`internal/discussion/transport`, placeholder `routes.go` answers 501). `cmd/backend` mounts it behind the shared JWT middleware, so an unauthenticated handshake gets 401 before the handler runs. Inside the handler, get the user with `identitytransport.ClaimsFrom(c)`:
+WebSocket discussion (`internal/discussion/transport`). `cmd/backend` mounts one discussion server behind the shared JWT middleware. Authentication is checked before upgrade and the handler gets the verified identity with `identitytransport.ClaimsFrom(c)`. The package-level registration function remains available and creates an independent hub for the router:
 
 ```go
 func RegisterRoutes(r gin.IRoutes, requireUser gin.HandlerFunc)
 ```
+
+The backend creates and retains a `Server` with `NewServer(log)` and mounts it with `server.RegisterRoutes(r, requireUser)`. On shutdown it calls `server.Shutdown(ctx)` alongside HTTP shutdown, with the same five-second budget. The discussion server rejects new authenticated upgrades with 503 after shutdown starts, closes existing WebSockets, and waits for admitted handlers and their writers. An upgrade already in progress may finish its handshake and then be closed. Repeated shutdown calls wait for the same cleanup.
 
 Progress events (`internal/library/domain`). The library use case calls the publisher only after the change is committed; `sync` implements it over TCP. A publish error is logged and does not fail the request.
 

@@ -17,6 +17,7 @@ import (
 
 	catalogapp "github.com/dylantranee/manga-hub/internal/catalog/app"
 	cataloginfra "github.com/dylantranee/manga-hub/internal/catalog/infra"
+	discussiontransport "github.com/dylantranee/manga-hub/internal/discussion/transport"
 	identityinfra "github.com/dylantranee/manga-hub/internal/identity/infra"
 	notificationtransport "github.com/dylantranee/manga-hub/internal/notification/transport"
 	"github.com/dylantranee/manga-hub/internal/platform/config"
@@ -87,15 +88,17 @@ func run(log *slog.Logger) error {
 	}
 
 	gin.SetMode(gin.ReleaseMode)
+	discussion := discussiontransport.NewServer(log.With("component", "discussion"))
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: newRouter(routerDeps{
-			Verifier:  tokens,
-			Accounts:  accounts,
-			Release:   catalogapp.NewReleaseChapters(catalog, udp, cache, log),
-			Discovery: catalogapp.NewDiscovery(catalog, cache, log),
-			Library:   library,
-			Log:       log,
+			Verifier:   tokens,
+			Accounts:   accounts,
+			Release:    catalogapp.NewReleaseChapters(catalog, udp, cache, log),
+			Discovery:  catalogapp.NewDiscovery(catalog, cache, log),
+			Library:    library,
+			Discussion: discussion,
+			Log:        log,
 		}),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
@@ -115,20 +118,27 @@ func run(log *slog.Logger) error {
 	case err := <-errc:
 		if err != nil {
 			stop()
-			shutdown(srv, log)
+			shutdown(srv, discussion, log)
 			return err
 		}
 		<-ctx.Done()
 	}
 	log.Info("shutting down")
-	shutdown(srv, log)
+	shutdown(srv, discussion, log)
 	return nil
 }
 
-func shutdown(srv *http.Server, log *slog.Logger) {
+func shutdown(srv *http.Server, discussion *discussiontransport.Server, log *slog.Logger) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	// HTTP shutdown handles the listener and HTTP requests. The discussion
+	// server separately closes hijacked connections under the same deadline.
+	discussionDone := make(chan error, 1)
+	go func() { discussionDone <- discussion.Shutdown(ctx) }()
 	if err := srv.Shutdown(ctx); err != nil {
 		log.Warn("http shutdown", "err", err)
+	}
+	if err := <-discussionDone; err != nil {
+		log.Warn("discussion shutdown", "err", err)
 	}
 }

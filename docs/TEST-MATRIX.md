@@ -79,12 +79,14 @@ F04-4 evidence covers two cases. A send to a closed UDP receiver may still succe
 
 | ID | Check | Expected | Evidence | Demo |
 |---|---|---|---|---|
-| F05-1 | Alice and Bob join `general` and exchange messages | Each sees the other's messages | planned: WS integration + manual | yes |
-| F05-2 | Charlie joins another room | Sees nothing from `general` | planned: WS integration | yes |
-| F05-3 | `chat` to a room the connection has not joined | `error` reply; nobody receives it | planned: WS integration | |
-| F05-4 | Bob disconnects | Room gets `left`; hub keeps serving Alice | planned: WS integration | yes |
-| F05-5 | `/ws` handshake without a token | 401 before upgrade | `TestWebSocketRouteRequiresAuthBeforeUpgrade` | |
-| F05-6 | Messages arrive while the user types | TUI stays responsive | manual | yes |
+| F05-1 | Alice and Bob join `general` and exchange messages | Each sees the other's messages | `TestDiscussionChatWithinRoom`, `TestDiscussionJoinAndLeave` (discussion/transport); TUI demo pending K04 | yes |
+| F05-2 | Charlie joins another room | Sees nothing from `general` | `TestDiscussionIsolatesRooms`, `TestDiscussionInstancesAreIndependent` (discussion/transport) | yes |
+| F05-3 | `chat` to a room the connection has not joined | `error` reply; nobody receives it | `TestDiscussionRejectsChatFromNonMember`, `TestDiscussionSameUserConnectionsAreIndependent` (discussion/transport, including two connections using the exact same JWT) | |
+| F05-4 | Bob disconnects | Room gets `left`; hub keeps serving Alice | `TestDiscussionDisconnectCleansUpRooms`, `TestDiscussionConcurrentDisconnectAndChat`, `TestDiscussionHeartbeatRemovesUnresponsivePeer`, `TestDiscussionEvictsSlowClient` (discussion/transport) | yes |
+| F05-5 | `/ws` handshake without a token | 401 before upgrade | `TestWebSocketRouteRequiresAuthBeforeUpgrade`, `TestWebSocketInjectedServerShutsDownWithBackend` (cmd/backend); also checks invalid and expired tokens, successful upgrade and the production-style server mount | |
+| F05-6 | Messages arrive while the user types | TUI stays responsive | pending K04 (manual) | yes |
+
+K03 process smoke (Windows, 11 Dec): three test users registered and logged in over HTTP and connected to the built backend. Two users exchanged messages in one room while the third saw only its own room's messages. One user disconnected, the peer in that room received `left`, and both remaining clients could still chat. A console Ctrl+Break signal closed both open WebSockets (unexpected EOF) and the backend exited with status 0 after 7.7 ms. The injected-server integration test covers waiting for handler cleanup, and the discussion transport tests cover waiting for the writer. The interactive TUI demo remains pending K04.
 
 ## F06 Catalog service (gRPC)
 
