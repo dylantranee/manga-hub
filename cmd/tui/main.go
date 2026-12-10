@@ -155,9 +155,8 @@ func run() (err error) {
 	//	guard    *tui.Guard     - guard.Go(f) for every goroutine the screen starts
 	//
 	// Register under tui.ScreenDiscussion (F4), tui.ScreenNotifications (F5)
-	// and tui.ScreenStatus (F6), for example:
-	//
-	//	partner = append(partner, discussiontui.New(dispatch, session, shell, cfg, log, guard))
+	// and tui.ScreenStatus (F6). Each screen takes only the values it needs, as
+	// Notifications does below with cfg.BackendUDPAddr() and no shell.
 	var partner []tui.Screen
 	notifications := notificationstui.New(dispatch, session, cfg.BackendUDPAddr(), log, guard)
 	defer notifications.Close()
