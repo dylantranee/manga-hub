@@ -18,6 +18,7 @@ import (
 	"github.com/dylantranee/manga-hub/internal/platform/config"
 	"github.com/dylantranee/manga-hub/internal/tui"
 	"github.com/dylantranee/manga-hub/internal/tui/api"
+	"github.com/dylantranee/manga-hub/internal/tui/discussionstui"
 	"github.com/dylantranee/manga-hub/internal/tui/notificationstui"
 	"github.com/dylantranee/manga-hub/internal/tui/screens"
 	"github.com/dylantranee/manga-hub/internal/tui/syncclient"
@@ -143,13 +144,15 @@ func run() (err error) {
 	own := []tui.Screen{login, screens.NewBrowser(deps, details), details, library}
 
 	// ---- Partner screens (Khoi Nguyen): register Discussion, Notifications and Connection Status here. ----
-	// See docs/CONTRACTS.md for this block and the approved Notifications import.
+	// See docs/CONTRACTS.md for this block and the approved partner imports.
 	// A partner screen is built from these values:
 	//
 	//	dispatch tui.Dispatcher - every widget update from a network goroutine goes through Dispatch
 	//	session  *tui.Session   - Token(), User(); OnLogin/OnLogout to start and stop the UDP and
 	//	                          WebSocket clients; SyncState()/WatchSync for the TCP state
 	//	shell    *tui.Shell     - Show(name) to navigate (tui.Navigator), SetStatus(msg) for the status line
+	//	client   *api.Client   - authenticated catalog search for Discussion
+	//	focus, deps.Expired   - move focus or end the login on an HTTP 401 on the UI goroutine
 	//	cfg      config.Config  - cfg.BackendUDPAddr(), cfg.BackendWSURL()
 	//	log      *slog.Logger   - writes to var/tui.log; never print to the terminal
 	//	guard    *tui.Guard     - guard.Go(f) for every goroutine the screen starts
@@ -158,6 +161,12 @@ func run() (err error) {
 	// and tui.ScreenStatus (F6). Each screen takes only the values it needs, as
 	// Notifications does below with cfg.BackendUDPAddr() and no shell.
 	var partner []tui.Screen
+	discussion := discussionstui.New(discussionstui.Deps{
+		API: client, Session: session, Dispatch: dispatch, Guard: guard, Log: log,
+		Focus: focus, Expired: deps.Expired, WSURL: cfg.BackendWSURL(),
+	})
+	defer discussion.Close()
+	partner = append(partner, discussion)
 	notifications := notificationstui.New(dispatch, session, cfg.BackendUDPAddr(), log, guard)
 	defer notifications.Close()
 	partner = append(partner, notifications)

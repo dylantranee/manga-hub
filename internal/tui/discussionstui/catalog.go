@@ -1,0 +1,147 @@
+package discussionstui
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+
+	"github.com/dylantranee/manga-hub/internal/tui/api"
+	"github.com/dylantranee/manga-hub/internal/tui/discussionclient"
+)
+
+const general = "general"
+
+type roomChoice struct {
+	id    string
+	title string
+}
+
+func (s *Screen) loadCatalog(run *loginRun) {
+	if run != nil && !s.loaded {
+		s.loaded = true
+		s.search()
+	}
+}
+
+func (s *Screen) cancelCatalogSearch() {
+	s.querySeq++
+	if s.cancelSearch != nil {
+		s.cancelSearch()
+		s.cancelSearch = nil
+	}
+}
+
+func (s *Screen) search() {
+	run := s.current()
+	if run == nil {
+		return
+	}
+	s.cancelCatalogSearch()
+	ctx, cancel := context.WithCancel(run.ctx)
+	s.cancelSearch = cancel
+	seq, query := s.querySeq, strings.TrimSpace(s.query.GetText())
+	s.catalog.SetText("Searching the catalog…")
+
+	s.mu.Lock()
+	if s.closed || s.active != run {
+		s.mu.Unlock()
+		cancel()
+		return
+	}
+	s.workers.Add(1)
+	s.mu.Unlock()
+	s.deps.Guard.Go(func() {
+		defer s.workers.Done()
+		found, err := s.deps.API.Search(ctx, query)
+		if ctx.Err() != nil {
+			return
+		}
+		s.deps.Dispatch.Dispatch(func() {
+			if s.current() != run || s.querySeq != seq {
+				return
+			}
+			s.cancelCatalogSearch()
+			s.applySearch(found, err)
+		})
+	})
+}
+
+func (s *Screen) applySearch(found []api.Manga, err error) {
+	if err != nil {
+		var apiErr *api.Error
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized && s.deps.Expired != nil {
+			s.deps.Expired()
+			return
+		}
+		s.deps.Log.Debug("discussion catalog search failed", "err", err)
+		s.renderRooms(nil)
+		s.catalog.SetText("Catalog unavailable. General is still available.")
+		return
+	}
+
+	choices := make([]roomChoice, 0, len(found))
+	seen := map[string]bool{general: true}
+	for _, manga := range found {
+		if seen[manga.ID] || !discussionclient.ValidRoomID(manga.ID) {
+			continue
+		}
+		seen[manga.ID] = true
+		title := displayText(manga.Title)
+		if title == "" {
+			title = manga.ID
+		}
+		choices = append(choices, roomChoice{id: manga.ID, title: title})
+		s.titles[manga.ID] = title
+	}
+	s.renderRooms(choices)
+
+	message := "No manga rooms found"
+	if len(choices) != 0 {
+		message = strconv.Itoa(len(choices)) + " manga rooms"
+	}
+	if len(found) == 20 {
+		message += " · Refine search"
+	}
+	if len(found) != len(choices) {
+		message += " · Some IDs cannot be used"
+	}
+	s.catalog.SetText(message)
+}
+
+func (s *Screen) renderRooms(manga []roomChoice) {
+	selected, _ := s.rooms.GetSelection()
+	previous := s.rows[selected].id
+	s.rooms.Clear()
+	s.rows = map[int]roomChoice{1: {id: general, title: "General"}}
+	heading := func(row int, label string) {
+		s.rooms.SetCell(row, 0, tview.NewTableCell(label).SetSelectable(false).SetTextColor(tcell.ColorYellow))
+	}
+	heading(0, "COMMUNITY")
+	s.rooms.SetCell(1, 0, tview.NewTableCell("General"))
+	heading(2, "MANGA DISCUSSIONS")
+	selected = 1
+	for i, choice := range manga {
+		row := i + 3
+		s.rows[row] = choice
+		s.rooms.SetCell(row, 0, tview.NewTableCell(tview.Escape(choice.title)))
+		if choice.id == previous {
+			selected = row
+		}
+	}
+	s.rooms.Select(selected, 0)
+}
+
+func (s *Screen) title(id string) string {
+	if id == general {
+		return "General"
+	}
+	if title := s.titles[id]; title != "" {
+		return title
+	}
+	return id
+}

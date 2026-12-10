@@ -82,10 +82,14 @@ go test ./...
 go test -race ./...
 ```
 
+## Live discussion
+
+After login, open **F4**. Use **Tab / Shift+Tab** to move between widgets, arrow keys to select a room, and **Enter** to join it. General works even if the catalog is down. Enter in Search finds manga by title or author. Enter in Message sends to the current room. Use **Ctrl+L** to leave and **PgUp / PgDn** to scroll chat. With the chat view focused, **End** returns to the latest messages. If WebSocket reconnects, explicitly join again. Each membership starts with an empty chat buffer.
+
 ## Known limitations
 
 - **No admin screen in the TUI.** Chapter releases are made with `go run ./cmd/release` (see above). A release can only raise the chapter count.
-- **WebSocket discussion is not merged yet.** `/ws` answers 501, and the TUI's F4 Discussion and F6 Status keys show "not available yet".
+- **Connection Status (F6) is pending.** F4 opens live discussion and shows its WebSocket state.
 - **No logout on the server.** F10 forgets the token in the TUI only; a token stays valid until it expires (`JWT_TTL`, default 24h).
 - **No way to remove a manga from a library** or to delete an account.
 - **Chapter counts of ongoing series are approximate.** AniList has none, so they come from `data/seed-overrides.json`.
