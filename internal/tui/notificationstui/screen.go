@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -40,9 +41,15 @@ type Screen struct {
 
 	root       *tview.Flex
 	status     *tview.TextView
-	list       *tview.TextView
+	table      *tview.Table
 	displayGen uint64
-	history    []notificationclient.Event
+	history    []received
+}
+
+// received is a chapter alert with the local time it reached the screen.
+type received struct {
+	event notificationclient.Event
+	at    time.Time
 }
 
 // New builds the F5 screen and attaches its worker to the session hooks.
@@ -54,13 +61,14 @@ func New(dispatch tui.Dispatcher, session *tui.Session, addr string, log *slog.L
 		log:      log,
 		guard:    guard,
 		status:   tview.NewTextView().SetDynamicColors(true),
-		list:     tview.NewTextView().SetDynamicColors(true),
+		table:    tview.NewTable().SetFixed(1, 0),
 	}
+	s.table.SetBorder(true).SetTitle(" New chapters ")
 	help := tview.NewTextView().SetDynamicColors(true).
-		SetText("[yellow]S[-] Subscribe  [yellow]U[-] Unsubscribe  [yellow]↑/↓ PgUp/PgDn[-] Scroll")
+		SetText("[yellow]S[-] Subscribe   [yellow]U[-] Unsubscribe   [yellow]↑/↓[-] Move")
 	s.root = tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(s.table, 0, 1, true).
 		AddItem(s.status, 1, 0, false).
-		AddItem(s.list, 0, 1, true).
 		AddItem(help, 1, 0, false)
 	s.root.SetBorder(true).SetTitle(" Notifications ")
 	s.root.SetInputCapture(s.handleKey)
@@ -230,24 +238,63 @@ func (s *Screen) addEvent(ev notificationclient.Event) {
 		copy(s.history, s.history[1:])
 		s.history = s.history[:historyLimit-1]
 	}
-	s.history = append(s.history, ev)
+	s.history = append(s.history, received{event: ev, at: time.Now()})
 	s.renderHistory()
 }
 
+// historyColumns are the table's columns. Chapter and Received have fixed
+// widths so the headers stay put; Title takes the spare width.
+var historyColumns = []struct {
+	header string
+	width  int
+	right  bool // right-aligned, header included
+}{
+	{"Title", 0, false},
+	{"Chapter", 7, true},
+	{"Received", 8, false},
+}
+
+// historyCell formats text for column c: padded to the column's width and
+// preceded by a gap, except for Title.
+func historyCell(c int, text string) *tview.TableCell {
+	col := historyColumns[c]
+	switch {
+	case c == 0:
+		return tview.NewTableCell(text).SetExpansion(1)
+	case col.right:
+		return tview.NewTableCell(fmt.Sprintf("  %*s", col.width, text))
+	default:
+		return tview.NewTableCell(fmt.Sprintf("  %-*s", col.width, text))
+	}
+}
+
+// renderHistory lists alerts newest first.
 func (s *Screen) renderHistory() {
+	row, _ := s.table.GetSelection()
+	s.table.Clear()
+	for c, col := range historyColumns {
+		s.table.SetCell(0, c, historyCell(c, col.header).SetTextColor(tcell.ColorYellow).SetSelectable(false))
+	}
 	if len(s.history) == 0 {
-		s.list.SetText("No new-chapter notifications yet.")
+		s.table.SetCell(1, 0, tview.NewTableCell("No new-chapter notifications yet.").SetSelectable(false))
+		// tview loops forever moving the selection when no row is
+		// selectable, so an empty table is not selectable at all.
+		s.table.SetSelectable(false, false)
 		return
 	}
-	var text strings.Builder
 	for i := len(s.history) - 1; i >= 0; i-- {
-		event := s.history[i]
-		title := strings.TrimSpace(event.Title)
+		r := len(s.history) - i
+		item := s.history[i]
+		title := strings.TrimSpace(item.event.Title)
 		if title == "" {
-			title = event.MangaID
+			title = item.event.MangaID
 		}
 		title = strings.NewReplacer("\r", " ", "\n", " ", "\t", " ").Replace(title)
-		fmt.Fprintf(&text, "%s  ·  Chapter %d\n", tview.Escape(title), event.Chapter)
+		values := []string{tview.Escape(title), strconv.Itoa(item.event.Chapter), item.at.Format("15:04:05")}
+		for c, v := range values {
+			s.table.SetCell(r, c, historyCell(c, v))
+		}
 	}
-	s.list.SetText(strings.TrimRight(text.String(), "\n"))
+	s.table.SetSelectable(true, false)
+	s.table.Select(min(max(row, 1), len(s.history)), 0)
 }

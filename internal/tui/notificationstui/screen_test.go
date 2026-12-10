@@ -6,6 +6,8 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"regexp"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -155,6 +157,32 @@ func (ui *terminal) expectText(t *testing.T, want string) string {
 	}
 }
 
+// rowPattern matches a history row: title, chapter and an HH:MM:SS receive time.
+func rowPattern(title string, chapter int) *regexp.Regexp {
+	return regexp.MustCompile(regexp.QuoteMeta(title) + ` +` + strconv.Itoa(chapter) + ` +\d\d:\d\d:\d\d`)
+}
+
+// expectRow waits until the history table shows title at chapter.
+func (ui *terminal) expectRow(t *testing.T, title string, chapter int) string {
+	t.Helper()
+	row := rowPattern(title, chapter)
+	deadline := time.NewTimer(wait)
+	defer deadline.Stop()
+	draw := time.NewTicker(10 * time.Millisecond)
+	defer draw.Stop()
+	for {
+		select {
+		case <-draw.C:
+			if got := ui.rendered(t); row.MatchString(got) {
+				return got
+			}
+		case <-deadline.C:
+			t.Fatalf("TUI never displayed a row for %s chapter %d", title, chapter)
+			return ""
+		}
+	}
+}
+
 func (ui *terminal) expectState(t *testing.T, want notificationclient.Status) {
 	t.Helper()
 	deadline := time.NewTimer(wait)
@@ -226,7 +254,10 @@ func TestF5SubscriptionFeedbackAndAlertsWhileHidden(t *testing.T) {
 	ui.expectText(t, "Manga Browser")
 	send(t, peer, from, `{"type":"new_chapter","manga_id":"one-piece","title":"One Piece","chapter":1101}`)
 	ui.key(tcell.KeyF5, 0)
-	ui.expectText(t, "One Piece  ·  Chapter 1101")
+	got := ui.expectRow(t, "One Piece", 1101)
+	if !regexp.MustCompile(`New chapters.*Title +Chapter +Received`).MatchString(got) {
+		t.Fatal("history is not a titled table with Title, Chapter and Received columns")
+	}
 	ui.key(tcell.KeyRune, 'u')
 	if to := expectRequest(t, peer, "unsubscribe", token); to.AddrPort() != from.AddrPort() {
 		t.Fatal("unsubscribe used a different source address")
@@ -301,7 +332,7 @@ func TestF5DiscardsQueuedAlertOnRelogin(t *testing.T) {
 	send(t, peer, newAddr, `{"type":"subscribed"}`)
 	ui.expectText(t, "Subscription acknowledged.")
 	send(t, peer, newAddr, `{"type":"new_chapter","manga_id":"new","title":"New Login Alert","chapter":8}`)
-	got := ui.expectText(t, "New Login Alert  ·  Chapter 8")
+	got := ui.expectRow(t, "New Login Alert", 8)
 	if strings.Contains(got, "Old Login Alert") {
 		t.Fatal("queued alert from the old login was displayed")
 	}
@@ -333,7 +364,7 @@ func TestF5DiscardsQueuedAlertOnResubscribe(t *testing.T) {
 	unblock()
 
 	send(t, peer, subAddr, `{"type":"new_chapter","manga_id":"new","title":"New Subscription Alert","chapter":8}`)
-	got := ui.expectText(t, "New Subscription Alert  ·  Chapter 8")
+	got := ui.expectRow(t, "New Subscription Alert", 8)
 	if strings.Contains(got, "Old Subscription Alert") {
 		t.Fatal("queued alert from the old subscription was displayed")
 	}
@@ -407,8 +438,8 @@ func TestF5MultipleTerminalsReceiveOnlyWhileSubscribed(t *testing.T) {
 	if err := server.NotifyChapterReleased(t.Context(), release); err != nil {
 		t.Fatal(err)
 	}
-	a.expectText(t, "One Piece  ·  Chapter 1101")
-	b.expectText(t, "One Piece  ·  Chapter 1101")
+	a.expectRow(t, "One Piece", 1101)
+	b.expectRow(t, "One Piece", 1101)
 	c.expectText(t, "No new-chapter notifications yet.")
 
 	a.key(tcell.KeyRune, 'u')
@@ -417,7 +448,7 @@ func TestF5MultipleTerminalsReceiveOnlyWhileSubscribed(t *testing.T) {
 	if err := server.NotifyChapterReleased(t.Context(), release); err != nil {
 		t.Fatal(err)
 	}
-	b.expectText(t, "One Piece  ·  Chapter 1102")
+	b.expectRow(t, "One Piece", 1102)
 	deadline := time.NewTimer(150 * time.Millisecond)
 	defer deadline.Stop()
 	check := time.NewTicker(10 * time.Millisecond)
@@ -425,7 +456,7 @@ func TestF5MultipleTerminalsReceiveOnlyWhileSubscribed(t *testing.T) {
 	for {
 		select {
 		case <-check.C:
-			if strings.Contains(a.rendered(t), "Chapter 1102") || strings.Contains(c.rendered(t), "Chapter 110") {
+			if rowPattern("One Piece", 1102).MatchString(a.rendered(t)) || regexp.MustCompile(`One Piece +110`).MatchString(c.rendered(t)) {
 				t.Fatal("an unsubscribed terminal displayed a release")
 			}
 		case <-deadline.C:
