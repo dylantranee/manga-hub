@@ -16,6 +16,10 @@ import (
 
 const general = "general"
 
+// roomPageSize is how many manga rooms one search shows. The search asks for
+// one more so the screen knows when results were cut off.
+const roomPageSize = 20
+
 type roomChoice struct {
 	id    string
 	title string
@@ -57,7 +61,7 @@ func (s *Screen) search() {
 	s.mu.Unlock()
 	s.deps.Guard.Go(func() {
 		defer s.workers.Done()
-		found, err := s.deps.API.Search(ctx, query)
+		found, err := s.deps.API.SearchLimit(ctx, query, roomPageSize+1)
 		if ctx.Err() != nil {
 			return
 		}
@@ -84,6 +88,10 @@ func (s *Screen) applySearch(found []api.Manga, err error) {
 		return
 	}
 
+	truncated := len(found) > roomPageSize
+	if truncated {
+		found = found[:roomPageSize]
+	}
 	choices := make([]roomChoice, 0, len(found))
 	seen := map[string]bool{general: true}
 	for _, manga := range found {
@@ -104,7 +112,7 @@ func (s *Screen) applySearch(found []api.Manga, err error) {
 	if len(choices) != 0 {
 		message = strconv.Itoa(len(choices)) + " manga rooms"
 	}
-	if len(found) == 20 {
+	if truncated {
 		message += " · Refine search"
 	}
 	if len(found) != len(choices) {
