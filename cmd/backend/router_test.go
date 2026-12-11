@@ -444,6 +444,9 @@ func TestWebSocketRouteRequiresAuthBeforeUpgrade(t *testing.T) {
 	if err := conn.ReadJSON(&event); err != nil || event.Type != "joined" || event.Room != "general" || event.User != "alice" {
 		t.Fatalf("join event = %+v, error = %v", event, err)
 	}
+	if err := conn.ReadJSON(&event); err != nil || event.Type != "members" {
+		t.Fatalf("members event = %+v, error = %v", event, err)
+	}
 }
 
 // discussionCleanupLog pauses the handler just before its deferred cleanup.
@@ -465,7 +468,7 @@ func (l *discussionCleanupLog) Write(p []byte) (int, error) {
 func TestWebSocketInjectedServerShutsDownWithBackend(t *testing.T) {
 	gate := &discussionCleanupLog{reached: make(chan struct{}), resume: make(chan struct{})}
 	discussionLog := slog.New(slog.NewTextHandler(gate, &slog.HandlerOptions{Level: slog.LevelDebug}))
-	discussion := discussiontransport.NewServer(discussionLog)
+	discussion := discussiontransport.NewServer(discussionLog, nil)
 	h := newHarness(t, harnessOpts{Discussion: discussion})
 	httpServer := httptest.NewServer(h.router)
 	t.Cleanup(httpServer.Close)
@@ -527,6 +530,9 @@ func TestWebSocketInjectedServerShutsDownWithBackend(t *testing.T) {
 	var event struct{ Type, Room, User string }
 	if err := conn.ReadJSON(&event); err != nil || event.Type != "joined" || event.Room != "general" || event.User != "alice" {
 		t.Fatalf("join event = %+v, error = %v", event, err)
+	}
+	if err := conn.ReadJSON(&event); err != nil || event.Type != "members" {
+		t.Fatalf("members event = %+v, error = %v", event, err)
 	}
 
 	done := make(chan struct{})

@@ -31,6 +31,8 @@ type testEvent struct {
 	Text    string `json:"text"`
 	Unix    *int64 `json:"ts"`
 	Message string `json:"message"`
+	// Users is the members array joined with commas; nil array is "<nil>".
+	Users string `json:"-"`
 }
 
 type discussionFixture struct {
@@ -41,7 +43,7 @@ type discussionFixture struct {
 
 func setupDiscussion(t *testing.T, limits timing, decorate func(*httptest.Server)) *discussionFixture {
 	t.Helper()
-	server := newServer(slog.New(slog.NewTextHandler(io.Discard, nil)), limits)
+	server := newServer(slog.New(slog.NewTextHandler(io.Discard, nil)), limits, nil)
 	tokens := identityinfra.NewTokenService([]byte("discussion-test-secret"), time.Hour)
 	router := gin.New()
 	server.RegisterRoutes(router, identitytransport.RequireUser(tokens))
@@ -121,9 +123,18 @@ func readEvent(t *testing.T, conn *websocket.Conn) testEvent {
 	if err := conn.SetReadDeadline(time.Now().Add(testWait)); err != nil {
 		t.Fatal(err)
 	}
-	var ev testEvent
-	if err := conn.ReadJSON(&ev); err != nil {
+	var raw struct {
+		testEvent
+		Users *[]string `json:"users"`
+	}
+	if err := conn.ReadJSON(&raw); err != nil {
 		t.Fatal(err)
+	}
+	ev := raw.testEvent
+	if raw.Users != nil {
+		ev.Users = strings.Join(*raw.Users, ",")
+	} else if raw.Type == "members" {
+		ev.Users = "<nil>"
 	}
 	return ev
 }
@@ -148,10 +159,21 @@ func expectChat(t *testing.T, conn *websocket.Conn, room, user, message string, 
 	}
 }
 
+// join joins room and consumes the replay a new member receives: any history
+// events, then the members event.
 func join(t *testing.T, conn *websocket.Conn, room, user string) {
 	t.Helper()
 	send(t, conn, `{"type":"join","room":`+quote(room)+`}`)
 	expectEvent(t, conn, testEvent{Type: "joined", Room: room, User: user})
+	for {
+		ev := readEvent(t, conn)
+		if ev.Type == "members" && ev.Room == room {
+			return
+		}
+		if ev.Type != "history" || ev.Room != room {
+			t.Fatalf("event during join replay = %+v", ev)
+		}
+	}
 }
 
 func quote(value string) string {
@@ -367,8 +389,10 @@ func TestDiscussionCapsRoomsPerConnection(t *testing.T) {
 	send(t, alice, `{"type":"join","room":"room-16"}`)
 	expectEvent(t, alice, testEvent{Type: "error", Message: "room limit of 16 reached"})
 
-	// A repeat join of a room already held is still confirmed at the cap.
-	join(t, alice, "room-0", "alice")
+	// A repeat join of a room already held is still confirmed at the cap,
+	// without a replay.
+	send(t, alice, `{"type":"join","room":"room-0"}`)
+	expectEvent(t, alice, testEvent{Type: "joined", Room: "room-0", User: "alice"})
 	send(t, alice, `{"type":"leave","room":"room-0"}`)
 	expectEvent(t, alice, testEvent{Type: "left", Room: "room-0", User: "alice"})
 	join(t, alice, "room-16", "alice")

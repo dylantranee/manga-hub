@@ -88,7 +88,10 @@ func run(log *slog.Logger) error {
 	}
 
 	gin.SetMode(gin.ReleaseMode)
-	discussion := discussiontransport.NewServer(log.With("component", "discussion"))
+	discussion, err := newDiscussion(db, log.With("component", "discussion"))
+	if err != nil {
+		return err
+	}
 	srv := &http.Server{
 		Addr: cfg.HTTPAddr,
 		Handler: newRouter(routerDeps{

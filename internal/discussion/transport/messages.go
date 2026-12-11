@@ -17,12 +17,13 @@ type request struct {
 }
 
 type response struct {
-	Type    string `json:"type"`
-	Room    string `json:"room,omitempty"`
-	User    string `json:"user,omitempty"`
-	Text    string `json:"text,omitempty"`
-	Unix    *int64 `json:"ts,omitempty"`
-	Message string `json:"message,omitempty"`
+	Type    string    `json:"type"`
+	Room    string    `json:"room,omitempty"`
+	User    string    `json:"user,omitempty"`
+	Text    string    `json:"text,omitempty"`
+	Unix    *int64    `json:"ts,omitempty"`
+	Message string    `json:"message,omitempty"`
+	Users   *[]string `json:"users,omitempty"`
 }
 
 // decodeRequest validates one complete text message before it reaches the hub.
@@ -51,13 +52,21 @@ func decodeRequest(data []byte) (request, error) {
 	return req, nil
 }
 
-// encodeEvent adds the timestamp field only to chat events, including a
-// timestamp of zero if the server clock is at the Unix epoch.
+// encodeEvent adds the timestamp field only to chat and history events,
+// including a timestamp of zero at the Unix epoch, and always sends members
+// with a users array, empty when nobody else is in the room.
 func encodeEvent(ev domain.Event) response {
 	msg := response{Type: string(ev.Type), Room: ev.Room, User: ev.User, Text: ev.Text, Message: ev.Message}
-	if ev.Type == domain.EventChat {
+	switch ev.Type {
+	case domain.EventChat, domain.EventHistory:
 		unix := ev.At.Unix()
 		msg.Unix = &unix
+	case domain.EventMembers:
+		users := ev.Users
+		if users == nil {
+			users = []string{}
+		}
+		msg.Users = &users
 	}
 	return msg
 }

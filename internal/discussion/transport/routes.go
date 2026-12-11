@@ -31,22 +31,24 @@ type Server struct {
 	drained chan struct{}
 }
 
-// NewServer creates a discussion server with the production timeouts.
-func NewServer(log *slog.Logger) *Server {
-	return newServer(log, defaultTiming())
+// NewServer creates a discussion server with the production timeouts. store
+// keeps chat history across restarts; nil keeps it in memory only.
+func NewServer(log *slog.Logger, store domain.MessageStore) *Server {
+	return newServer(log, defaultTiming(), store)
 }
 
-func newServer(log *slog.Logger, limits timing) *Server {
+func newServer(log *slog.Logger, limits timing, store domain.MessageStore) *Server {
 	return &Server{
-		hub: app.NewHub(log, nil), log: log, limits: limits,
+		hub: app.NewHub(log, nil, store), log: log, limits: limits,
 		peers: make(map[domain.ConnectionID]*peer), drained: make(chan struct{}),
 	}
 }
 
-// RegisterRoutes mounts an independent discussion server behind requireUser.
-// Callers that own the HTTP server can keep a Server and shut it down explicitly.
+// RegisterRoutes mounts an independent discussion server, with in-memory
+// history, behind requireUser. Callers that own the HTTP server can keep a
+// Server and shut it down explicitly.
 func RegisterRoutes(r gin.IRoutes, requireUser gin.HandlerFunc) {
-	NewServer(slog.Default()).RegisterRoutes(r, requireUser)
+	NewServer(slog.Default(), nil).RegisterRoutes(r, requireUser)
 }
 
 // RegisterRoutes mounts this instance's authenticated WebSocket endpoint.

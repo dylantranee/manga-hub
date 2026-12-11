@@ -1,6 +1,9 @@
 package domain
 
-import "sync"
+import (
+	"slices"
+	"sync"
+)
 
 // ConnectionID identifies one connection, including between sessions of the same user.
 type ConnectionID uint64
@@ -46,30 +49,55 @@ func (r *Registry) Register(p Participant) {
 	r.participants[p.ID] = membership{participant: p, rooms: make(map[string]struct{})}
 }
 
-// Join adds id to room and returns the recipients of the join event. A repeat
-// join confirms membership only to the connection that requested it. A
-// connection already in MaxRoomsPerConnection rooms gets ErrTooManyRooms.
-func (r *Registry) Join(id ConnectionID, room string) (Participant, []ConnectionID, error) {
+// JoinResult describes a successful join.
+type JoinResult struct {
+	Participant Participant
+	// Recipients receive the joined event.
+	Recipients []ConnectionID
+	// New is false for a repeat join, which only the requester is told about.
+	New bool
+	// Others are the sorted, distinct usernames of the room's other connections.
+	Others []string
+}
+
+// Join adds id to room. A repeat join confirms membership only to the
+// connection that requested it. A connection already in
+// MaxRoomsPerConnection rooms gets ErrTooManyRooms.
+func (r *Registry) Join(id ConnectionID, room string) (JoinResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	member, ok := r.participants[id]
 	if !ok {
-		return Participant{}, nil, ErrUnknownMember
+		return JoinResult{}, ErrUnknownMember
 	}
 	if _, joined := member.rooms[room]; joined {
-		return member.participant, []ConnectionID{id}, nil
+		return JoinResult{Participant: member.participant, Recipients: []ConnectionID{id}}, nil
 	}
 	if len(member.rooms) >= MaxRoomsPerConnection {
-		return member.participant, nil, ErrTooManyRooms
+		return JoinResult{}, ErrTooManyRooms
 	}
 	members := r.rooms[room]
 	if members == nil {
 		members = make(map[ConnectionID]struct{})
 		r.rooms[room] = members
 	}
+	others := make([]string, 0, len(members))
+	for other := range members {
+		if name := r.participants[other].participant.Username; !slices.Contains(others, name) {
+			others = append(others, name)
+		}
+	}
+	slices.Sort(others)
 	members[id] = struct{}{}
 	member.rooms[room] = struct{}{}
-	return member.participant, recipients(members), nil
+	return JoinResult{Participant: member.participant, Recipients: recipients(members), New: true, Others: others}, nil
+}
+
+// Occupied reports whether room has any members.
+func (r *Registry) Occupied(room string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return len(r.rooms[room]) > 0
 }
 
 // Leave removes id from room and returns the remaining members plus id, which

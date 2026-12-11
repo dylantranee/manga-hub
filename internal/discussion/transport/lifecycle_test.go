@@ -226,9 +226,9 @@ func TestDiscussionEvictsSlowClient(t *testing.T) {
 	slow.gate.Store(gate)
 	expectNextChat(t, alice, "general", "alice", "starts the blocked write")
 	await(t, gate.entered)
-	// One write is stalled, then 64 more fill Bob's queue. Alice reads each
+	// One write is stalled, then 128 more fill Bob's queue. Alice reads each
 	// echo so only Bob, whose writes are gated, can run out of room.
-	for i := range 65 {
+	for i := range 129 {
 		expectNextChat(t, alice, "general", "alice", fmt.Sprintf("message %d", i))
 	}
 	expectEvent(t, alice, testEvent{Type: "left", Room: "general", User: "bob"})

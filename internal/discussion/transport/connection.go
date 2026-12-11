@@ -12,7 +12,9 @@ import (
 	"github.com/gorilla/websocket"
 )
 
-const outboundBuffer = 64
+// outboundBuffer leaves room for a join's history replay (up to
+// domain.HistorySize events plus joined and members) on top of live traffic.
+const outboundBuffer = 128
 
 type timing struct {
 	handshake time.Duration
