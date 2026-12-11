@@ -111,7 +111,7 @@ func k03(t *testing.T) (string, *identityinfra.TokenService) {
 	log := slog.New(slog.NewTextHandler(io.Discard, nil))
 	tokens := identityinfra.NewTokenService([]byte("discussion-client-test-secret"), time.Hour)
 	r := gin.New()
-	d := discussion.NewServer(log)
+	d := discussion.NewServer(log, nil)
 	d.RegisterRoutes(r, identitytransport.RequireUser(tokens))
 	httpServer := httptest.NewServer(r)
 	t.Cleanup(func() {

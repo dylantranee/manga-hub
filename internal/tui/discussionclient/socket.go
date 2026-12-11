@@ -9,6 +9,7 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"slices"
 	"time"
 	"unicode/utf8"
 
@@ -22,12 +23,13 @@ type request struct {
 }
 
 type response struct {
-	Type    string `json:"type"`
-	Room    string `json:"room"`
-	User    string `json:"user"`
-	Text    string `json:"text"`
-	Unix    *int64 `json:"ts"`
-	Message string `json:"message"`
+	Type    string    `json:"type"`
+	Room    string    `json:"room"`
+	User    string    `json:"user"`
+	Text    string    `json:"text"`
+	Unix    *int64    `json:"ts"`
+	Message string    `json:"message"`
+	Users   *[]string `json:"users"`
 }
 
 type transition struct {
@@ -282,6 +284,9 @@ func (c *Client) applyResponse(msg response, pending *transition) (bool, error) 
 		if msg.Unix != nil {
 			ev.Unix = *msg.Unix
 		}
+		if msg.Users != nil {
+			ev.Users = slices.Clone(*msg.Users)
+		}
 		c.appendLocked(ev)
 		changed = true
 	}
@@ -343,15 +348,20 @@ func decodeResponse(kind int, data []byte) (response, error) {
 		data[0] == '{' && json.Unmarshal(data, &msg) == nil {
 		switch msg.Type {
 		case "error":
-			if msg.Message != "" && msg.Room == "" && msg.User == "" && msg.Text == "" && msg.Unix == nil {
+			if msg.Message != "" && msg.Room == "" && msg.User == "" && msg.Text == "" && msg.Unix == nil && msg.Users == nil {
 				return msg, nil
 			}
 		case "joined", "left":
-			if ValidRoomID(msg.Room) && msg.User != "" && msg.Text == "" && msg.Unix == nil && msg.Message == "" {
+			if ValidRoomID(msg.Room) && msg.User != "" && msg.Text == "" && msg.Unix == nil && msg.Message == "" && msg.Users == nil {
 				return msg, nil
 			}
-		case "chat":
-			if ValidRoomID(msg.Room) && msg.User != "" && validChat(msg.Text) && msg.Unix != nil && msg.Message == "" {
+		case "chat", "history":
+			if ValidRoomID(msg.Room) && msg.User != "" && validChat(msg.Text) && msg.Unix != nil && msg.Message == "" && msg.Users == nil {
+				return msg, nil
+			}
+		case "members":
+			if ValidRoomID(msg.Room) && msg.User == "" && msg.Text == "" && msg.Unix == nil && msg.Message == "" &&
+				msg.Users != nil && !slices.Contains(*msg.Users, "") {
 				return msg, nil
 			}
 		}

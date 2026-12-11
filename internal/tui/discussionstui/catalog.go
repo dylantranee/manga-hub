@@ -108,17 +108,17 @@ func (s *Screen) applySearch(found []api.Manga, err error) {
 	}
 	s.renderRooms(choices)
 
-	message := "No manga rooms found"
+	parts := []string{"No manga rooms found"}
 	if len(choices) != 0 {
-		message = strconv.Itoa(len(choices)) + " manga rooms"
+		parts[0] = strconv.Itoa(len(choices)) + " manga rooms"
 	}
 	if truncated {
-		message += " · Refine search"
+		parts = append(parts, "Refine search")
 	}
 	if len(found) != len(choices) {
-		message += " · Some IDs cannot be used"
+		parts = append(parts, "Some IDs cannot be used")
 	}
-	s.catalog.SetText(message)
+	s.catalog.SetText(strings.Join(parts, ". "))
 }
 
 func (s *Screen) renderRooms(manga []roomChoice) {

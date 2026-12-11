@@ -70,21 +70,21 @@ func (s *Screen) build() {
 
 func (s *Screen) render(snap discussionclient.Snapshot) {
 	st := snap.State
-	connection := "WS: " + string(st.Connection)
+	parts := []string{"WS: " + string(st.Connection)}
 	if st.Retry {
-		connection += " · Retrying"
+		parts = append(parts, "Retrying")
 	}
 	if st.DeliveryUncertain {
-		connection += " · Recent messages may not have arrived"
+		parts = append(parts, "Recent messages may not have arrived")
 	}
-	s.connection.SetText(connection)
+	s.connection.SetText(strings.Join(parts, ". "))
 
 	room := "Choose a room and press Enter"
 	switch st.Membership {
 	case discussionclient.Joining:
 		room = "Joining " + s.title(st.Target) + "…"
 	case discussionclient.Joined:
-		room = "# " + s.title(st.Room) + " · Joined"
+		room = "# " + s.title(st.Room)
 	case discussionclient.Leaving:
 		room = "Leaving " + s.title(st.Room) + "…"
 	}
@@ -103,6 +103,7 @@ func (s *Screen) renderFeedback(st discussionclient.State) {
 }
 
 func (s *Screen) renderHistory(events []discussionclient.Event) {
+	now := time.Now()
 	var out strings.Builder
 	for i, ev := range events {
 		if i > 0 {
@@ -111,10 +112,22 @@ func (s *Screen) renderHistory(events []discussionclient.Event) {
 		user := tview.Escape(displayText(ev.User))
 		switch ev.Type {
 		case "chat":
-			stamp := time.Unix(ev.Unix, 0).Local().Format("15:04")
-			fmt.Fprintf(&out, "%s %s: %s", tview.Escape("["+stamp+"]"), user, tview.Escape(displayText(ev.Text)))
+			fmt.Fprintf(&out, "%s %s: %s", tview.Escape("["+stamp(ev.Unix, now)+"]"), user, tview.Escape(displayText(ev.Text)))
+		case "history":
+			// Messages sent before this client joined are dimmed.
+			fmt.Fprintf(&out, "[gray]%s %s: %s[-]", tview.Escape("["+stamp(ev.Unix, now)+"]"), user, tview.Escape(displayText(ev.Text)))
 		case "joined", "left":
 			fmt.Fprintf(&out, "[yellow]-- %s %s the room --[-]", user, ev.Type)
+		case "members":
+			if len(ev.Users) == 0 {
+				out.WriteString("[yellow]-- No one else is here --[-]")
+				break
+			}
+			names := make([]string, len(ev.Users))
+			for i, name := range ev.Users {
+				names[i] = tview.Escape(displayText(name))
+			}
+			fmt.Fprintf(&out, "[yellow]-- Already here: %s --[-]", strings.Join(names, ", "))
 		}
 	}
 	text := out.String()
@@ -129,6 +142,15 @@ func (s *Screen) renderHistory(events []discussionclient.Event) {
 	} else {
 		s.history.ScrollTo(row, col)
 	}
+}
+
+// stamp shows the time for today's messages and adds the date for older ones.
+func stamp(unix int64, now time.Time) string {
+	at := time.Unix(unix, 0).Local()
+	if y, m, d := at.Date(); y == now.Year() && m == now.Month() && d == now.Day() {
+		return at.Format("15:04")
+	}
+	return at.Format("Jan 2 15:04")
 }
 
 // displayText makes a server string safe to use on a single terminal line.

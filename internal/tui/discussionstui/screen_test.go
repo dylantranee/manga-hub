@@ -227,7 +227,7 @@ func issue(t *testing.T, tokens *identityinfra.TokenService, user string) string
 func fixture(t *testing.T, catalog gin.HandlerFunc) (string, string, *identityinfra.TokenService) {
 	t.Helper()
 	tokens := identityinfra.NewTokenService([]byte("discussion-terminal-tests"), time.Hour)
-	ws := discussion.NewServer(testLog)
+	ws := discussion.NewServer(testLog, nil)
 	app := gin.New()
 	require := identitytransport.RequireUser(tokens)
 	ws.RegisterRoutes(app, require)
@@ -270,6 +270,15 @@ func read(t *testing.T, conn *websocket.Conn) map[string]any {
 	return msg
 }
 
+// enter joins room as a raw peer and reads through the joined event, any
+// history and the members event that ends the join replay.
+func enter(t *testing.T, conn *websocket.Conn, room string) {
+	t.Helper()
+	transmit(t, conn, "join", room, "")
+	for read(t, conn)["type"] != "members" {
+	}
+}
+
 func TestF4CatalogSearchAndGeneralDuringFailure(t *testing.T) {
 	queries := make(chan string, 4)
 	httpURL, wsURL, tokens := fixture(t, func(c *gin.Context) {
@@ -294,7 +303,7 @@ func TestF4CatalogSearchAndGeneralDuringFailure(t *testing.T) {
 	ui.see(t, "Catalog unavailable")
 	ui.see(t, "WS: Connected")
 	ui.key(tcell.KeyEnter)
-	ui.see(t, "# General · Joined")
+	ui.see(t, "# General")
 	ui.key(tcell.KeyTab)
 	ui.typeText("piece")
 	ui.key(tcell.KeyEnter)
@@ -308,7 +317,7 @@ func TestF4CatalogSearchAndGeneralDuringFailure(t *testing.T) {
 	ui.key(tcell.KeyBacktab)
 	ui.key(tcell.KeyDown)
 	ui.key(tcell.KeyEnter)
-	ui.see(t, "# One Piece · Joined")
+	ui.see(t, "# One Piece")
 	if ui.screen.WSState().Room != "one-piece" {
 		t.Fatal("selected room was not the catalog ID")
 	}
@@ -319,14 +328,13 @@ func TestF4ChatWhileTypingNavigationAndDraftIsolation(t *testing.T) {
 		c.JSON(http.StatusOK, gin.H{"manga": []api.Manga{{ID: "one-piece", Title: "One Piece"}}})
 	})
 	bob := peer(t, wsURL, issue(t, tokens, "bob"))
-	transmit(t, bob, "join", "general", "")
-	read(t, bob)
+	enter(t, bob, "general")
 	ui := makeTerminal(t, httpURL, wsURL)
 	ui.login(t, tokens, "alice")
 	ui.key(tcell.KeyF4)
 	ui.see(t, "WS: Connected")
 	ui.key(tcell.KeyEnter)
-	ui.see(t, "# General · Joined")
+	ui.see(t, "# General")
 	read(t, bob)
 	ui.key(tcell.KeyBacktab)
 	ui.typeText("partial draft")
@@ -371,9 +379,10 @@ func TestF4ChatWhileTypingNavigationAndDraftIsolation(t *testing.T) {
 	}
 	ui.key(tcell.KeyTab)
 	ui.key(tcell.KeyEnter)
-	got = ui.see(t, "# General · Joined")
-	if strings.Contains(got, "while hidden") {
-		t.Fatal("rejoining showed previous history")
+	// Rejoining replays the room's history from the server, then who is here.
+	got = ui.see(t, "Already here: bob")
+	if !strings.Contains(got, "bob: while hidden") {
+		t.Fatalf("rejoining did not replay earlier chat: %s", got)
 	}
 	ui.key(tcell.KeyF10)
 	ui.see(t, "Login screen")
@@ -410,7 +419,7 @@ func TestF4RedrawCoalescingTimestampAndStaleLogin(t *testing.T) {
 		check(t, p.WriteJSON(event))
 	}
 	write(map[string]any{"type": "joined", "room": "general", "user": "alice"})
-	ui.see(t, "# General · Joined")
+	ui.see(t, "# General")
 
 	freeze, unfreeze := make(chan struct{}), make(chan struct{})
 	ui.updates.Dispatcher.Dispatch(func() {
@@ -516,7 +525,7 @@ func TestF4ReconnectClearsDraftAndRequiresJoin(t *testing.T) {
 		t.Fatalf("initial command = %+v", msg)
 	}
 	check(t, first.WriteJSON(map[string]any{"type": "joined", "room": "general", "user": "alice"}))
-	ui.see(t, "# General · Joined")
+	ui.see(t, "# General")
 	ui.key(tcell.KeyBacktab)
 	ui.typeText("old socket draft")
 	ui.see(t, "old socket draft")
@@ -552,4 +561,28 @@ func TestF4HandshakeRejectionEndsLogin(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	ui.see(t, "Login screen")
+}
+
+func TestF4JoinShowsEarlierChatAndWhoIsHere(t *testing.T) {
+	httpURL, wsURL, tokens := fixture(t, func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"manga": []api.Manga{}})
+	})
+	ui := makeTerminal(t, httpURL, wsURL)
+	ui.login(t, tokens, "alice")
+	ui.key(tcell.KeyF4)
+	ui.see(t, "WS: Connected")
+	ui.key(tcell.KeyEnter)
+	ui.see(t, "No one else is here")
+	ui.key(tcell.KeyCtrlL)
+	ui.see(t, "Choose a room and press Enter")
+
+	bob := peer(t, wsURL, issue(t, tokens, "bob"))
+	enter(t, bob, "general")
+	transmit(t, bob, "chat", "general", "said before alice")
+	read(t, bob)
+	ui.key(tcell.KeyEnter)
+	got := ui.see(t, "Already here: bob")
+	if !strings.Contains(got, "bob: said before alice") {
+		t.Fatalf("earlier chat missing after join: %s", got)
+	}
 }

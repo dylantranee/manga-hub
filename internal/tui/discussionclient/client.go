@@ -55,13 +55,17 @@ type State struct {
 	DeliveryUncertain bool
 }
 
-// Event is a server event for the current room. Unix is only used for chat.
+// Event is a server event for the current room: joined, left, chat, history
+// (a message sent before this client joined) or members (the other usernames
+// in the room when this client joined). Unix is used for chat and history,
+// Users only for members.
 type Event struct {
-	Type string
-	Room string
-	User string
-	Text string
-	Unix int64
+	Type  string
+	Room  string
+	User  string
+	Text  string
+	Unix  int64
+	Users []string
 }
 
 // Snapshot contains the current state and an independent copy of its events.
@@ -140,7 +144,11 @@ func (c *Client) State() State {
 func (c *Client) Snapshot() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	return Snapshot{State: c.state, Events: slices.Clone(c.events)}
+	events := slices.Clone(c.events)
+	for i := range events {
+		events[i].Users = slices.Clone(events[i].Users)
+	}
+	return Snapshot{State: c.state, Events: events}
 }
 
 // Join queues an initial join or an ordered switch from a confirmed room.
