@@ -12,16 +12,6 @@ type Participant struct {
 	Username string
 }
 
-// Event is a discussion notification before it is encoded for the network.
-type Event struct {
-	Type    string
-	Room    string
-	User    string
-	Text    string
-	Unix    int64
-	Message string
-}
-
 // RoomMembers is a snapshot of the recipients remaining in a room.
 type RoomMembers struct {
 	Room       string
@@ -57,16 +47,20 @@ func (r *Registry) Register(p Participant) {
 }
 
 // Join adds id to room and returns the recipients of the join event. A repeat
-// join confirms membership only to the connection that requested it.
-func (r *Registry) Join(id ConnectionID, room string) (Participant, []ConnectionID, bool) {
+// join confirms membership only to the connection that requested it. A
+// connection already in MaxRoomsPerConnection rooms gets ErrTooManyRooms.
+func (r *Registry) Join(id ConnectionID, room string) (Participant, []ConnectionID, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	member, ok := r.participants[id]
 	if !ok {
-		return Participant{}, nil, false
+		return Participant{}, nil, ErrUnknownMember
 	}
 	if _, joined := member.rooms[room]; joined {
-		return member.participant, []ConnectionID{id}, true
+		return member.participant, []ConnectionID{id}, nil
+	}
+	if len(member.rooms) >= MaxRoomsPerConnection {
+		return member.participant, nil, ErrTooManyRooms
 	}
 	members := r.rooms[room]
 	if members == nil {
@@ -75,7 +69,7 @@ func (r *Registry) Join(id ConnectionID, room string) (Participant, []Connection
 	}
 	members[id] = struct{}{}
 	member.rooms[room] = struct{}{}
-	return member.participant, recipients(members), true
+	return member.participant, recipients(members), nil
 }
 
 // Leave removes id from room and returns the remaining members plus id, which

@@ -1,6 +1,7 @@
 package app
 
 import (
+	"errors"
 	"log/slog"
 	"sync"
 	"time"
@@ -29,14 +30,20 @@ type Hub struct {
 	registry *domain.Registry
 	peers    map[domain.ConnectionID]Delivery
 	log      *slog.Logger
+	now      func() time.Time
 }
 
-// NewHub creates an independent set of chat rooms.
-func NewHub(log *slog.Logger) *Hub {
+// NewHub creates an independent set of chat rooms. now stamps chat events;
+// nil means time.Now.
+func NewHub(log *slog.Logger, now func() time.Time) *Hub {
+	if now == nil {
+		now = time.Now
+	}
 	return &Hub{
 		registry: domain.NewRegistry(),
 		peers:    make(map[domain.ConnectionID]Delivery),
 		log:      log,
+		now:      now,
 	}
 }
 
@@ -51,12 +58,16 @@ func (h *Hub) Connect(p domain.Participant, d Delivery) {
 // Join makes a connection a member of room or confirms an existing membership.
 func (h *Hub) Join(id domain.ConnectionID, room string) {
 	h.mu.Lock()
-	p, ids, ok := h.registry.Join(id, room)
-	if !ok {
+	p, ids, err := h.registry.Join(id, room)
+	switch {
+	case errors.Is(err, domain.ErrTooManyRooms):
+		h.finish([]broadcast{reply(id, domain.Rejected(err.Error()))}, nil)
+		return
+	case err != nil:
 		h.mu.Unlock()
 		return
 	}
-	h.finish([]broadcast{{event: domain.Event{Type: "joined", Room: room, User: p.Username}, to: ids}}, nil)
+	h.finish([]broadcast{{event: domain.Joined(room, p.Username), to: ids}}, nil)
 }
 
 // Leave removes a connection from room and acknowledges the change.
@@ -64,10 +75,10 @@ func (h *Hub) Leave(id domain.ConnectionID, room string) {
 	h.mu.Lock()
 	p, ids, ok := h.registry.Leave(id, room)
 	if !ok {
-		h.finish([]broadcast{errorReply(id, "not a member of room "+room)}, nil)
+		h.finish([]broadcast{reply(id, domain.NotMember(room))}, nil)
 		return
 	}
-	h.finish([]broadcast{{event: domain.Event{Type: "left", Room: room, User: p.Username}, to: ids}}, nil)
+	h.finish([]broadcast{{event: domain.Left(room, p.Username), to: ids}}, nil)
 }
 
 // Chat publishes a message to the connection's room, including the sender.
@@ -75,21 +86,20 @@ func (h *Hub) Chat(id domain.ConnectionID, room, text string) {
 	h.mu.Lock()
 	p, ids, ok := h.registry.ChatRecipients(id, room)
 	if !ok {
-		h.finish([]broadcast{errorReply(id, "not a member of room "+room)}, nil)
+		h.finish([]broadcast{reply(id, domain.NotMember(room))}, nil)
 		return
 	}
-	event := domain.Event{Type: "chat", Room: room, User: p.Username, Text: text, Unix: time.Now().Unix()}
-	h.finish([]broadcast{{event: event, to: ids}}, nil)
+	h.finish([]broadcast{{event: domain.Chat(room, p.Username, text, h.now()), to: ids}}, nil)
 }
 
 // Reject replies only to the client whose request could not be decoded.
 func (h *Hub) Reject(id domain.ConnectionID, message string) {
 	h.mu.Lock()
-	h.finish([]broadcast{errorReply(id, message)}, nil)
+	h.finish([]broadcast{reply(id, domain.Rejected(message))}, nil)
 }
 
-func errorReply(id domain.ConnectionID, message string) broadcast {
-	return broadcast{event: domain.Event{Type: "error", Message: message}, to: []domain.ConnectionID{id}}
+func reply(id domain.ConnectionID, ev domain.Event) broadcast {
+	return broadcast{event: ev, to: []domain.ConnectionID{id}}
 }
 
 // Disconnect removes a connection once, even if it was already evicted.
@@ -111,7 +121,7 @@ func (h *Hub) remove(id domain.ConnectionID) ([]Delivery, []broadcast) {
 	pending := make([]broadcast, 0, len(rooms))
 	for _, room := range rooms {
 		pending = append(pending, broadcast{
-			event: domain.Event{Type: "left", Room: room.Room, User: p.Username},
+			event: domain.Left(room.Room, p.Username),
 			to:    room.Recipients,
 		})
 	}

@@ -38,7 +38,7 @@ func NewServer(log *slog.Logger) *Server {
 
 func newServer(log *slog.Logger, limits timing) *Server {
 	return &Server{
-		hub: app.NewHub(log), log: log, limits: limits,
+		hub: app.NewHub(log, nil), log: log, limits: limits,
 		peers: make(map[domain.ConnectionID]*peer), drained: make(chan struct{}),
 	}
 }

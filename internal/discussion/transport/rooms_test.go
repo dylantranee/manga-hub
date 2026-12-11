@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -355,4 +356,20 @@ func TestDiscussionInstancesAreIndependent(t *testing.T) {
 	join(t, bob, "general", "bob")
 	expectNextChat(t, alice, "general", "alice", "first server")
 	expectNextChat(t, bob, "general", "bob", "second server")
+}
+
+func TestDiscussionCapsRoomsPerConnection(t *testing.T) {
+	f := setupDiscussion(t, defaultTiming(), nil)
+	alice := f.connect(t, "alice")
+	for i := range 16 {
+		join(t, alice, "room-"+strconv.Itoa(i), "alice")
+	}
+	send(t, alice, `{"type":"join","room":"room-16"}`)
+	expectEvent(t, alice, testEvent{Type: "error", Message: "room limit of 16 reached"})
+
+	// A repeat join of a room already held is still confirmed at the cap.
+	join(t, alice, "room-0", "alice")
+	send(t, alice, `{"type":"leave","room":"room-0"}`)
+	expectEvent(t, alice, testEvent{Type: "left", Room: "room-0", User: "alice"})
+	join(t, alice, "room-16", "alice")
 }

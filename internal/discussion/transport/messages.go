@@ -4,17 +4,11 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
-	"strings"
-	"unicode"
 
 	"github.com/dylantranee/manga-hub/internal/discussion/domain"
 )
 
-const (
-	maxMessageSize = 32 << 10
-	maxTextSize    = 4 << 10
-	maxRoomSize    = 64
-)
+const maxMessageSize = 32 << 10
 
 type request struct {
 	Type string `json:"type"`
@@ -44,15 +38,15 @@ func decodeRequest(data []byte) (request, error) {
 	default:
 		return req, errors.New("unsupported message type")
 	}
-	if strings.ContainsFunc(req.Room, unicode.IsControl) {
-		return req, errors.New("invalid room name")
+	room, err := domain.ParseRoom(req.Room)
+	if err != nil {
+		return req, err
 	}
-	req.Room = strings.TrimSpace(req.Room)
-	if req.Room == "" || len(req.Room) > maxRoomSize {
-		return req, errors.New("invalid room name")
-	}
-	if req.Type == "chat" && (strings.TrimSpace(req.Text) == "" || len(req.Text) > maxTextSize) {
-		return req, errors.New("invalid chat text")
+	req.Room = room
+	if req.Type == "chat" {
+		if err := domain.ValidateText(req.Text); err != nil {
+			return req, err
+		}
 	}
 	return req, nil
 }
@@ -60,9 +54,10 @@ func decodeRequest(data []byte) (request, error) {
 // encodeEvent adds the timestamp field only to chat events, including a
 // timestamp of zero if the server clock is at the Unix epoch.
 func encodeEvent(ev domain.Event) response {
-	msg := response{Type: ev.Type, Room: ev.Room, User: ev.User, Text: ev.Text, Message: ev.Message}
-	if ev.Type == "chat" {
-		msg.Unix = &ev.Unix
+	msg := response{Type: string(ev.Type), Room: ev.Room, User: ev.User, Text: ev.Text, Message: ev.Message}
+	if ev.Type == domain.EventChat {
+		unix := ev.At.Unix()
+		msg.Unix = &unix
 	}
 	return msg
 }
