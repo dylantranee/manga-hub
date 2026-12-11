@@ -17,7 +17,7 @@ const (
 	maxFrame     = 32 << 10
 	maxEvents    = 100
 	commandSize  = 16
-	incomingSize = 32
+	incomingSize = 256
 )
 
 // Connection describes the WebSocket lifecycle independently of room membership.

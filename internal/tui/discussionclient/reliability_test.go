@@ -255,7 +255,7 @@ func TestServerPingAndInboundQueueExhaustion(t *testing.T) {
 	if got := receive(t, pong); got != "alive" {
 		t.Fatalf("pong = %q", got)
 	}
-	for range 33 {
+	for range 257 {
 		p.send(t, response{Type: "joined", Room: "general", User: "bob"})
 	}
 	receive(t, peerDone)
