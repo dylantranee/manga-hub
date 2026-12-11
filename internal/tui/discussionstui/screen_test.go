@@ -534,3 +534,22 @@ func TestF4ReconnectClearsDraftAndRequiresJoin(t *testing.T) {
 		t.Fatalf("new socket did not start with explicit join: %+v", msg)
 	}
 }
+
+func TestF4HandshakeRejectionEndsLogin(t *testing.T) {
+	httpURL, wsURL, _ := fixture(t, func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"manga": []api.Manga{}})
+	})
+	ui := makeTerminal(t, httpURL, wsURL)
+	ui.do(t, func() {
+		ui.session.Login("not-a-valid-jwt", tui.User{ID: "alice", Username: "alice"})
+		_ = ui.shell.Show(tui.ScreenBrowser)
+	})
+	deadline := time.Now().Add(uiWait)
+	for ui.session.LoggedIn() {
+		if time.Now().After(deadline) {
+			t.Fatal("WebSocket 401 left the session logged in")
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	ui.see(t, "Login screen")
+}

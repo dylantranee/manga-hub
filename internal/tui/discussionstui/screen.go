@@ -182,6 +182,12 @@ func (s *Screen) schedule(run *loginRun) {
 	s.deps.Dispatch.Dispatch(func() {
 		run.redraw.Store(false)
 		if s.current() == run {
+			// A 401 at the handshake ends the login like any other
+			// authenticated call (CONTRACTS.md).
+			if run.client.State().Connection == discussionclient.AuthFailed && s.deps.Expired != nil {
+				s.deps.Expired()
+				return
+			}
 			s.showRun(run)
 			if s.root.HasFocus() {
 				s.loadCatalog(run)
