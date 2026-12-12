@@ -44,6 +44,10 @@ type Screen struct {
 	table      *tview.Table
 	displayGen uint64
 	history    []received
+	// lastStatus and unsubscribed tell a confirmed unsubscribe ("✓
+	// Unsubscribed.") apart from never having subscribed. UI goroutine only.
+	lastStatus   notificationclient.Status
+	unsubscribed bool
 }
 
 // received is a chapter alert with the local time it reached the screen.
@@ -202,6 +206,7 @@ func (s *Screen) syncGeneration() {
 	if gen != s.displayGen {
 		s.displayGen = gen
 		s.history = nil
+		s.lastStatus, s.unsubscribed = notificationclient.Unsubscribed, false
 		s.renderHistory()
 	}
 }
@@ -213,10 +218,22 @@ func (s *Screen) renderState() {
 		s.status.SetText("[red]" + tview.Escape(state.Err) + "[-]")
 		return
 	}
+	// A redraw can skip the brief Unsubscribing state, so leaving Subscribed
+	// for Unsubscribed also counts as a confirmed unsubscribe.
+	switch {
+	case state.Status != notificationclient.Unsubscribed:
+		s.unsubscribed = false
+	case s.lastStatus == notificationclient.Unsubscribing || s.lastStatus == notificationclient.Subscribed:
+		s.unsubscribed = true
+	}
+	s.lastStatus = state.Status
 	var text string
 	switch state.Status {
 	case notificationclient.Unsubscribed:
-		text = "Not subscribed."
+		text = "Not subscribed. Press S to subscribe."
+		if s.unsubscribed {
+			text = "[green]✓ Unsubscribed.[-]"
+		}
 	case notificationclient.Subscribing:
 		text = "Subscribing… waiting for UDP acknowledgement."
 	case notificationclient.Subscribed:

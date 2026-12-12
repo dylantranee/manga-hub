@@ -255,7 +255,7 @@ func TestF5SubscriptionFeedbackAndAlertsWhileHidden(t *testing.T) {
 	ui := startTerminal(t, peer.LocalAddr().String())
 	token := ui.login(t, "alice")
 	ui.key(tcell.KeyF5, 0)
-	ui.expectText(t, "Not subscribed.")
+	ui.expectText(t, "Not subscribed. Press S to subscribe.")
 	ui.key(tcell.KeyRune, 's')
 	from := expectRequest(t, peer, "subscribe", token)
 	ui.expectText(t, "Subscribing… waiting for UDP acknowledgement.")
@@ -276,7 +276,7 @@ func TestF5SubscriptionFeedbackAndAlertsWhileHidden(t *testing.T) {
 	}
 	ui.expectText(t, "Unsubscribing… waiting for UDP acknowledgement.")
 	send(t, peer, from, `{"type":"unsubscribed"}`)
-	ui.expectText(t, "Not subscribed.")
+	ui.expectText(t, "✓ Unsubscribed.")
 }
 
 // holdUI keeps dispatcher callbacks queued while allowing explicit key actions.
@@ -455,7 +455,7 @@ func TestF5MultipleTerminalsReceiveOnlyWhileSubscribed(t *testing.T) {
 	c.expectText(t, "No new-chapter notifications yet.")
 
 	a.key(tcell.KeyRune, 'u')
-	a.expectText(t, "Not subscribed.")
+	a.expectText(t, "✓ Unsubscribed.")
 	release.TotalChapters = 1102
 	if err := server.NotifyChapterReleased(t.Context(), release); err != nil {
 		t.Fatal(err)
