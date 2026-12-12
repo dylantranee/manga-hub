@@ -55,7 +55,7 @@ func (s *Screen) build() {
 		AddItem(s.catalog, 1, 0, false).
 		AddItem(s.rooms, 0, 1, true)
 
-	s.connection = tview.NewTextView()
+	s.connection = tview.NewTextView().SetDynamicColors(true)
 	s.room = tview.NewTextView()
 	s.history = tview.NewTextView().SetDynamicColors(true).SetScrollable(true).SetWordWrap(true)
 	s.feedback = tview.NewTextView().SetDynamicColors(true)
@@ -87,18 +87,15 @@ func (s *Screen) build() {
 
 func (s *Screen) render(snap discussionclient.Snapshot) {
 	st := snap.State
-	// A healthy connection needs no status line; only problems are shown.
-	var parts []string
-	if st.Connection != discussionclient.Connected {
-		parts = append(parts, "WS: "+string(st.Connection))
+	// The status row exists only while there is a connection problem to
+	// report; otherwise it collapses so the panels use the space.
+	status := connectionStatus(st)
+	s.connection.SetText("[yellow]" + tview.Escape(displayText(status)) + "[-]")
+	height := 0
+	if status != "" {
+		height = 1
 	}
-	if st.Retry {
-		parts = append(parts, "Retrying")
-	}
-	if st.DeliveryUncertain {
-		parts = append(parts, "Recent messages may not have arrived")
-	}
-	s.connection.SetText(strings.Join(parts, ". "))
+	s.root.ResizeItem(s.connection, height, 0)
 
 	room := "Choose a room and press Enter"
 	switch st.Membership {
@@ -135,8 +132,43 @@ func (s *Screen) render(snap discussionclient.Snapshot) {
 	s.renderHistory(snap.Events)
 }
 
+// connectionStatus is one sentence about the connection, or "" when it is
+// healthy. Connection errors appear here only, never in the chat feedback.
+func connectionStatus(st discussionclient.State) string {
+	var parts []string
+	switch st.Connection {
+	case discussionclient.Inactive, discussionclient.Connected:
+	case discussionclient.Connecting:
+		parts = append(parts, "Connecting…")
+	default:
+		reason := st.Err
+		if reason == "" {
+			reason = string(st.Connection)
+		}
+		parts = append(parts, sentence(reason))
+		if st.Retry {
+			parts = append(parts, "Retrying.")
+		}
+	}
+	if st.DeliveryUncertain {
+		parts = append(parts, "Recent messages may not have arrived.")
+	}
+	return strings.Join(parts, " ")
+}
+
+func sentence(text string) string {
+	if text == "" || strings.HasSuffix(text, ".") {
+		return text
+	}
+	return text + "."
+}
+
+// renderFeedback shows problems with the user's own actions in the chat.
 func (s *Screen) renderFeedback(st discussionclient.State) {
-	message := st.Err
+	message := ""
+	if st.Connection == discussionclient.Connected {
+		message = st.Err
+	}
 	if s.localErr != "" {
 		message = s.localErr
 	}

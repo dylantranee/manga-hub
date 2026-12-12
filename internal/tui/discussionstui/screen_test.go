@@ -718,3 +718,50 @@ func TestF4KeyboardFlowPresenceLinesAndJoinedRoom(t *testing.T) {
 	ui.see(t, "# General")
 	until(t, "General green after rejoin", func() bool { return ui.green(t, "General") })
 }
+
+// rowOf returns the screen row where text first appears, or -1.
+func (ui *terminal) rowOf(t *testing.T, text string) int {
+	t.Helper()
+	row := -1
+	ui.do(t, func() {
+		cells, width, _ := ui.sim.GetContents()
+		for y := 0; (y+1)*width <= len(cells) && row < 0; y++ {
+			var line strings.Builder
+			for _, cell := range cells[y*width : (y+1)*width] {
+				if len(cell.Runes) > 0 {
+					line.WriteRune(cell.Runes[0])
+				}
+			}
+			if strings.Contains(line.String(), text) {
+				row = y
+			}
+		}
+	})
+	return row
+}
+
+func TestF4ConnectionProblemsShowOnceAndHealthyRowCollapses(t *testing.T) {
+	httpURL, wsURL, tokens := fixture(t, func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"manga": []api.Manga{}})
+	})
+	healthy := makeTerminal(t, httpURL, wsURL)
+	healthy.login(t, tokens, "alice")
+	healthy.key(tcell.KeyF4)
+	healthy.connected(t)
+	healthyRow := healthy.rowOf(t, "Rooms")
+
+	// Nothing listens on port 1, so this terminal keeps retrying.
+	down := makeTerminal(t, httpURL, "ws://127.0.0.1:1/ws")
+	down.login(t, tokens, "bob")
+	down.key(tcell.KeyF4)
+	got := down.see(t, "Can't reach the server. Retrying.")
+	if n := strings.Count(got, "reach the server"); n != 1 {
+		t.Fatalf("connection problem shown %d times: %s", n, got)
+	}
+	if strings.Contains(got, "WS: ") {
+		t.Fatalf("status still uses the WS label: %s", got)
+	}
+	if downRow := down.rowOf(t, "Rooms"); healthyRow < 0 || downRow != healthyRow+1 {
+		t.Fatalf("Rooms panel at row %d when healthy and %d when down, want one row lower when down", healthyRow, downRow)
+	}
+}
