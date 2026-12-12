@@ -22,7 +22,13 @@ func TestLibraryEditFormShowsOnlyWhileEditing(t *testing.T) {
 	if text := draw(t, lib.Root()); strings.Contains(text, "Edit progress") {
 		t.Fatalf("edit form shown before a row was chosen; screen:\n%s", text)
 	}
+	if colorOf(t, lib.Root(), "One Piece") == tcell.ColorGreen {
+		t.Fatal("row green before it is edited")
+	}
 	press(table, tcell.KeyEnter)
+	if c := colorOf(t, lib.Root(), "One Piece"); c != tcell.ColorGreen {
+		t.Fatalf("edited row color = %v, want green", c)
+	}
 	text := draw(t, lib.Root())
 	for _, label := range []string{"Edit progress: One Piece", "Chapter", "Status", "Save", "Cancel"} {
 		if !strings.Contains(text, label) {
@@ -37,6 +43,9 @@ func TestLibraryEditFormShowsOnlyWhileEditing(t *testing.T) {
 	press(item, tcell.KeyEscape)
 	if text := draw(t, lib.Root()); strings.Contains(text, "Edit progress") {
 		t.Fatalf("edit form still shown after Esc; screen:\n%s", text)
+	}
+	if colorOf(t, lib.Root(), "One Piece") == tcell.ColorGreen {
+		t.Fatal("row still green after the form closed")
 	}
 }
 

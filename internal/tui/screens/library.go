@@ -32,6 +32,8 @@ type Library struct {
 	selected string // manga ID in the editor
 	seq      int
 	epoch    int // bumped by Reset; replies from before it are dropped
+	// editing is the manga ID shown in the edit form, "" while it is closed.
+	editing string
 }
 
 // NewLibrary builds the Library screen.
@@ -88,6 +90,8 @@ func (l *Library) showForm(show bool) {
 
 // closeForm hides the form and returns to the list.
 func (l *Library) closeForm() {
+	l.editing = ""
+	l.render()
 	l.showForm(false)
 	l.deps.Focus(l.table)
 }
@@ -129,7 +133,7 @@ func (l *Library) reload() {
 func (l *Library) Reset() {
 	l.seq++
 	l.epoch++
-	l.selected = ""
+	l.selected, l.editing = "", ""
 	l.model.Set(nil)
 	l.render()
 	l.msg.SetText("")
@@ -189,7 +193,14 @@ func (l *Library) render() {
 		values := []string{tview.Escape(e.Title), e.Status,
 			strconv.Itoa(e.CurrentChapter), strconv.Itoa(e.TotalChapters), strconv.Itoa(e.Version)}
 		for c, v := range values {
-			l.table.SetCell(i+1, c, libraryCell(c, v))
+			cell := libraryCell(c, v)
+			if e.MangaID == l.editing {
+				// The row in the edit form is green, as the joined room is
+				// on the Discussion screen.
+				cell.SetTextColor(tcell.ColorGreen).
+					SetSelectedStyle(tcell.StyleDefault.Foreground(tcell.ColorGreen).Background(l.table.GetBackgroundColor()))
+			}
+			l.table.SetCell(i+1, c, cell)
 		}
 	}
 	// tview loops forever moving the selection when no row is selectable, so
@@ -212,6 +223,8 @@ func (l *Library) edit(row int) {
 	l.status.SetCurrentOption(max(slices.Index(statuses, e.Status), 0))
 	l.form.SetTitle(" Edit progress: " + tview.Escape(e.Title) + " ")
 	l.form.SetFocus(0)
+	l.editing = e.MangaID
+	l.render()
 	l.showForm(true)
 	l.deps.Focus(l.form)
 }
