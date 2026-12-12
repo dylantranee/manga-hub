@@ -73,7 +73,7 @@ func (s *Screen) build() {
 
 	panels := tview.NewFlex().AddItem(left, 0, 1, true).AddItem(right, 0, 2, false)
 	help := tview.NewTextView().SetDynamicColors(true).
-		SetText("[yellow]↑/↓[-] Move  [yellow]Tab/Shift+Tab[-] Focus  [yellow]Enter[-] Search/Join/Send  [yellow]Ctrl+L[-] Leave  [yellow]PgUp/PgDn[-] Scroll  [yellow]End[-] Latest")
+		SetText("[yellow]Enter[-] Join/Send   [yellow]Tab[-] Next box   [yellow]↑/↓[-] Move/Scroll   [yellow]Ctrl+L[-] Leave")
 	s.root = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(panels, 0, 1, true).
 		AddItem(help, 1, 0, false)

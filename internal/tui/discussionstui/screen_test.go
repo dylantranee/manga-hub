@@ -657,7 +657,9 @@ func TestF4KeyboardFlowPresenceLinesAndJoinedRoom(t *testing.T) {
 	ui.key(tcell.KeyF4)
 	ui.connected(t)
 	ui.see(t, "1 manga rooms")
-	ui.see(t, "↑/↓ Move")
+	if got := ui.see(t, "Enter Join/Send   Tab Next box   ↑/↓ Move/Scroll   Ctrl+L Leave"); strings.Contains(got, "PgUp") {
+		t.Fatal("help still lists PgUp/PgDn")
+	}
 
 	// Up from General enters the search box; Enter there hands focus back
 	// to the results, so Down then Enter joins the first manga room.
