@@ -54,6 +54,7 @@ type Screen struct {
 	room      *tview.TextView
 	history   *tview.TextView
 	draft     *tview.InputField
+	chat      *tview.Flex
 	feedback  *tview.TextView
 	focusable []tview.Primitive
 
@@ -277,7 +278,12 @@ func (s *Screen) handleKey(ev *tcell.EventKey) *tcell.EventKey {
 		for i, widget := range s.focusable {
 			if widget.HasFocus() {
 				n := len(s.focusable)
-				s.focus(s.focusable[(i+delta+n)%n])
+				next := s.focusable[(i+delta+n)%n]
+				// The hidden message box is skipped until a room is joined.
+				if next == s.draft && s.joined == "" {
+					next = s.focusable[(i+2*delta+2*n)%n]
+				}
+				s.focus(next)
 				return nil
 			}
 		}

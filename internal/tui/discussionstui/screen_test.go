@@ -656,18 +656,49 @@ func TestF4KeyboardFlowPresenceLinesAndJoinedRoom(t *testing.T) {
 	ui.login(t, tokens, "alice")
 	ui.key(tcell.KeyF4)
 	ui.connected(t)
-	ui.see(t, "1 manga rooms")
+	ui.see(t, "One Piece")
+	if strings.Contains(ui.visible(), "Message:") {
+		t.Fatal("message box shown before joining a room")
+	}
+	// Tab from the chat skips the hidden message box and wraps to Search.
+	ui.key(tcell.KeyTab) // rooms -> chat
+	ui.key(tcell.KeyTab) // chat -> (message hidden) -> search
+	ui.typeText("q")
+	ui.see(t, "Search: q")
+	ui.key(tcell.KeyBackspace2)
+	ui.key(tcell.KeyTab) // search -> rooms
+	ui.see(t, "Search: ")
+	if search, community := ui.rowOf(t, "Search:"), ui.rowOf(t, "COMMUNITY"); community != search+2 {
+		t.Fatalf("Search at row %d, COMMUNITY at row %d, want one blank row between", search, community)
+	}
 	if got := ui.see(t, "Enter Join/Send   Tab Next box   ↑/↓ Move/Scroll   Ctrl+L Leave"); strings.Contains(got, "PgUp") {
 		t.Fatal("help still lists PgUp/PgDn")
 	}
 
-	// Up from General enters the search box; Enter there hands focus back
-	// to the results, so Down then Enter joins the first manga room.
+	// Arrows stay inside a box and wrap: Up on General selects the last
+	// room, Down from there returns to General.
 	ui.key(tcell.KeyUp)
+	ui.typeText("zz")
+	if strings.Contains(ui.visible(), "Search: zz") {
+		t.Fatal("Up on the first room moved to the search box")
+	}
+	until(t, "selection wrapped to One Piece", func() bool {
+		return ui.background(t, "One Piece") != ui.background(t, "MANGA")
+	})
+	ui.key(tcell.KeyDown)
+	until(t, "selection wrapped back to General", func() bool {
+		return ui.background(t, "General") != ui.background(t, "MANGA")
+	})
+	// Shift+Tab reaches Search; Enter there hands focus back to the
+	// results, so Down then Enter joins the first manga room.
+	ui.key(tcell.KeyBacktab)
 	ui.typeText("piece")
 	ui.see(t, "Search: piece")
 	ui.key(tcell.KeyEnter)
-	ui.see(t, "1 manga rooms")
+	until(t, "search finished", func() bool {
+		ui.do(t, func() {})
+		return !strings.Contains(ui.visible(), "Searching the catalog")
+	})
 	ui.key(tcell.KeyDown)
 	ui.key(tcell.KeyEnter)
 	ui.see(t, "# One Piece")
@@ -675,18 +706,21 @@ func TestF4KeyboardFlowPresenceLinesAndJoinedRoom(t *testing.T) {
 		t.Fatal("joined room is not the one shown in green")
 	}
 
-	// The confirmed join put focus in the message box.
+	// The confirmed join showed the message box and put focus in it.
 	ui.typeText("typed after join")
 	ui.see(t, "Message: typed after join")
 	ui.key(tcell.KeyEnter)
 	ui.see(t, "alice: typed after join")
 
-	// Tab from the message box wraps to the search box, then Down reaches
-	// the list and Up on One Piece moves to General.
+	// Tab from the message box wraps to the search box; Down there stays
+	// put, Tab reaches the list and Up on One Piece moves to General.
 	ui.key(tcell.KeyTab)
 	ui.typeText("x")
 	ui.see(t, "Search: piecex")
 	ui.key(tcell.KeyDown)
+	ui.typeText("y")
+	ui.see(t, "Search: piecexy")
+	ui.key(tcell.KeyTab)
 	ui.key(tcell.KeyUp)
 	ui.key(tcell.KeyEnter)
 	got := ui.see(t, "# General")
@@ -757,8 +791,13 @@ func TestF4ConnectionProblemShowsOnceAboveMessage(t *testing.T) {
 	if strings.Contains(got, "WS: ") {
 		t.Fatalf("status still uses the WS label: %s", got)
 	}
-	if status, message := down.rowOf(t, "Can't reach the server"), down.rowOf(t, "Message:"); status < 0 || status != message-1 {
-		t.Fatalf("status at row %d, Message at row %d, want the status directly above Message", status, message)
+	// Not in a room, so the message box is hidden and the status is the
+	// chat panel's last line, just above its bottom border and the help line.
+	if strings.Contains(got, "Message:") {
+		t.Fatal("message box shown before joining a room")
+	}
+	if status, help := down.rowOf(t, "Can't reach the server"), down.rowOf(t, "Enter Join/Send"); status < 0 || status != help-2 {
+		t.Fatalf("status at row %d, help at row %d, want the status as the chat panel's last line", status, help)
 	}
 }
 
@@ -856,17 +895,17 @@ func TestF4SelectionBarOnlyWhileListHasCursor(t *testing.T) {
 	ui.login(t, tokens, "alice")
 	ui.key(tcell.KeyF4)
 	ui.connected(t)
-	ui.see(t, "1 manga rooms")
+	ui.see(t, "One Piece")
 	plain := ui.background(t, "One Piece")
 	if ui.background(t, "General") == plain {
 		t.Fatal("selected General has no bar while the list has the cursor")
 	}
-	ui.key(tcell.KeyUp) // into the search box
+	ui.key(tcell.KeyBacktab) // into the search box
 	ui.typeText("x")
 	ui.see(t, "Search: x")
 	if ui.background(t, "General") != plain {
 		t.Fatalf("selection bar shown while the cursor is in the search box: general=%v plain=%v", ui.background(t, "General"), plain)
 	}
-	ui.key(tcell.KeyDown) // back to the list
+	ui.key(tcell.KeyTab) // back to the list
 	until(t, "bar back on General", func() bool { return ui.background(t, "General") != plain })
 }

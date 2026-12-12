@@ -56,7 +56,7 @@ Arrange A and B side by side, with C, T1 and T2 visible. Stop `brew services` Re
 | F04-8 | In T6: `go run ./cmd/release one-piece 1201` | "Released One Piece (one-piece): 1201 chapters". T1 logs `UpdateChapters`: admin endpoint → gRPC, then the UDP broadcast | Typed RPC |
 | F04-1, F04-2 | **Khoi:** show A, B and C | A and B show the `new_chapter` notification. C is still unsubscribed and shows no notification. The TUI reports a timeout if an acknowledgement is lost, and notification delivery is best-effort | Datagrams, timeout/loss |
 | F07-2 | In A, open One Piece again | `X-Cache: MISS` and 1201 chapters: the release deleted the cached copy. Otherwise entries expire after the TTL (`CACHE_TTL`, 30s). The catalog SQLite stays the source of truth. *Optional* (Redis) | Invalidation, TTL, source of truth |
-| F04-2 | **Khoi:** return to F5 in A, press `U` and wait for “Not subscribed”, then run `go run ./cmd/release one-piece 1202` | B alone shows the next notification. A retains its earlier notification history | Unsubscribe and delivery isolation |
+| F04-2 | **Khoi:** return to F5 in A, press `U` and wait for “✓ Unsubscribed.”, then run `go run ./cmd/release one-piece 1202` | B alone shows the next notification. A retains its earlier notification history | Unsubscribe and delivery isolation |
 | F06-4 | In T6: `go run ./cmd/release nope 5` | "manga not found": gRPC `NotFound` in T1, mapped to 404 by Gin | gRPC errors |
 | F04-4 | **Khoi:** subscribe A again, then terminate A abruptly in the demo environment. Run `go run ./cmd/release one-piece 1203` | B still receives the notification and the backend continues serving. UDP may report a successful write to A's former address. The backend logs actual write errors when the OS reports them | Timeout/loss |
 
@@ -79,7 +79,7 @@ Restart TUI A, which was terminated in Act 3, and log in again as alice before o
 | Row | Do | Point out | Concept |
 |---|---|---|---|
 | F07-4 | Ctrl+C in T0. In A, open One Piece | Still loads, `X-Cache: MISS`; T2 logs cache warnings. Redis is only a copy. Restart `redis-server`. *Optional* (Redis) | Source of truth |
-| F02-6, F06-6 | Ctrl+C in T1. In A, F2, search `one` | Within about 2s: "catalog service unavailable, try again" (503). Every catalog call carries a `GRPC_TIMEOUT` deadline, so a stopped service is a controlled error, not a hang. The TUI stays usable | Deadlines/errors |
+| F02-6, F06-6 | Ctrl+C in T1. In A, F2, search `one` | Within about 2s: "The catalog is unavailable. Try again." (the backend answers 503 `catalog_unavailable`). Every catalog call carries a `GRPC_TIMEOUT` deadline, so a stopped service is a controlled error, not a hang. The TUI stays usable | Deadlines/errors |
 | F06-8 | Restart T1 (`go run ./cmd/catalog`), search again | Results within about a second; the gRPC client reconnects with no backend restart | Deadlines/errors |
 | F01-8 | Ctrl+C in T2, restart it. In A, F10, log in as `alice`, F3 | Login works and One Piece is still at chapter 25: accounts and libraries are in the backend SQLite | Persistence |
 | X-1 | (shown throughout) | Every screen is reachable by keyboard, and the help line at the bottom of each screen names its keys | |

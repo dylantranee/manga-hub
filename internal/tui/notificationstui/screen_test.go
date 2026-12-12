@@ -6,6 +6,8 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strconv"
 	"strings"
@@ -21,6 +23,7 @@ import (
 	identityinfra "github.com/dylantranee/manga-hub/internal/identity/infra"
 	"github.com/dylantranee/manga-hub/internal/notification/transport"
 	"github.com/dylantranee/manga-hub/internal/tui"
+	"github.com/dylantranee/manga-hub/internal/tui/api"
 	"github.com/dylantranee/manga-hub/internal/tui/notificationclient"
 	"github.com/dylantranee/manga-hub/internal/tui/notificationstui"
 	"github.com/dylantranee/manga-hub/internal/tui/screens"
@@ -72,7 +75,16 @@ func startTerminal(t *testing.T, addr string) *terminal {
 	if err := shell.Register(notifications); err != nil {
 		t.Fatal(err)
 	}
-	if err := shell.Register(screens.NewBrowser(screens.Deps{Focus: focus}, nil)); err != nil {
+	// The Browser lists the catalog when first shown; an empty catalog keeps
+	// this terminal independent of a real backend.
+	catalog := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"manga":[]}`)
+	}))
+	t.Cleanup(catalog.Close)
+	browserDeps := screens.Deps{
+		API: api.New(catalog.URL, session, 5*time.Second), Dispatch: updates, Guard: guard, Focus: focus,
+	}
+	if err := shell.Register(screens.NewBrowser(browserDeps, nil)); err != nil {
 		t.Fatal(err)
 	}
 	app.SetRoot(shell.Root(), true).SetInputCapture(shell.HandleKey)
@@ -154,6 +166,35 @@ func (ui *terminal) expectText(t *testing.T, want string) string {
 			t.Fatalf("TUI never displayed %q", want)
 			return ""
 		}
+	}
+}
+
+// lineOf returns the screen row where text first appears, or -1.
+func (ui *terminal) lineOf(t *testing.T, text string) int {
+	t.Helper()
+	found := make(chan int, 1)
+	ui.updates.Dispatcher.Dispatch(func() {
+		cells, width, _ := ui.sim.GetContents()
+		for y := 0; (y+1)*width <= len(cells); y++ {
+			var line strings.Builder
+			for _, cell := range cells[y*width : (y+1)*width] {
+				if len(cell.Runes) > 0 {
+					line.WriteRune(cell.Runes[0])
+				}
+			}
+			if strings.Contains(line.String(), text) {
+				found <- y
+				return
+			}
+		}
+		found <- -1
+	})
+	select {
+	case y := <-found:
+		return y
+	case <-time.After(wait):
+		t.Fatal("TUI did not redraw")
+		return -1
 	}
 }
 
@@ -243,28 +284,50 @@ func TestF5SubscriptionFeedbackAndAlertsWhileHidden(t *testing.T) {
 	ui := startTerminal(t, peer.LocalAddr().String())
 	token := ui.login(t, "alice")
 	ui.key(tcell.KeyF5, 0)
-	ui.expectText(t, "Not subscribed.")
+	ui.expectText(t, "Not subscribed. Press S to subscribe.")
+	// With nothing received, the status sits under the headers, not by the
+	// help line.
+	if header, status, help := ui.lineOf(t, "Received"), ui.lineOf(t, "Not subscribed"), ui.lineOf(t, "S Subscribe"); status != header+1 || help-status < 2 {
+		t.Fatalf("header row %d, status row %d, help row %d", header, status, help)
+	}
 	ui.key(tcell.KeyRune, 's')
 	from := expectRequest(t, peer, "subscribe", token)
-	ui.expectText(t, "Subscribing... waiting for UDP acknowledgement.")
+	ui.expectText(t, "Subscribing… waiting for UDP acknowledgement.")
 	send(t, peer, from, `{"type":"subscribed"}`)
-	ui.expectText(t, "Subscription acknowledged.")
+	if got := ui.expectText(t, "Subscription acknowledged."); !strings.Contains(got, "No new chapters yet.") {
+		t.Fatalf("subscribed with no alerts but no empty-table line: %s", got)
+	}
+	// The confirmation sits above the help line; the empty list speaks
+	// under its headers.
+	if header, empty, status, help := ui.lineOf(t, "Received"), ui.lineOf(t, "No new chapters yet."), ui.lineOf(t, "Subscription acknowledged"), ui.lineOf(t, "S Subscribe"); empty != header+1 || status != help-1 {
+		t.Fatalf("header %d, empty %d, status %d, help %d", header, empty, status, help)
+	}
 
 	ui.key(tcell.KeyF2, 0)
 	ui.expectText(t, "Manga Browser")
 	send(t, peer, from, `{"type":"new_chapter","manga_id":"one-piece","title":"One Piece","chapter":1101}`)
 	ui.key(tcell.KeyF5, 0)
 	got := ui.expectRow(t, "One Piece", 1101)
-	if !regexp.MustCompile(`New chapters.*Title +Chapter +Received`).MatchString(got) {
-		t.Fatal("history is not a titled table with Title, Chapter and Received columns")
+	// With rows, the status moves to its line just above the help line.
+	if status, help := ui.lineOf(t, "Subscription acknowledged"), ui.lineOf(t, "S Subscribe"); status != help-1 {
+		t.Fatalf("status row %d, help row %d", status, help)
+	}
+	if strings.Contains(got, "[green]") {
+		t.Fatal("color tags drawn as text")
+	}
+	if !regexp.MustCompile(`Title +Chapter +Received`).MatchString(got) || strings.Contains(got, "New chapters") {
+		t.Fatal("history is not a single-frame table with Title, Chapter and Received columns")
 	}
 	ui.key(tcell.KeyRune, 'u')
 	if to := expectRequest(t, peer, "unsubscribe", token); to.AddrPort() != from.AddrPort() {
 		t.Fatal("unsubscribe used a different source address")
 	}
-	ui.expectText(t, "Unsubscribing... waiting for UDP acknowledgement.")
+	ui.expectText(t, "Unsubscribing… waiting for UDP acknowledgement.")
 	send(t, peer, from, `{"type":"unsubscribed"}`)
-	ui.expectText(t, "Not subscribed.")
+	ui.expectText(t, "✓ Unsubscribed.")
+	if status, help := ui.lineOf(t, "✓ Unsubscribed."), ui.lineOf(t, "S Subscribe"); status != help-1 {
+		t.Fatalf("unsubscribe confirmation at row %d, help at row %d", status, help)
+	}
 }
 
 // holdUI keeps dispatcher callbacks queued while allowing explicit key actions.
@@ -440,10 +503,13 @@ func TestF5MultipleTerminalsReceiveOnlyWhileSubscribed(t *testing.T) {
 	}
 	a.expectRow(t, "One Piece", 1101)
 	b.expectRow(t, "One Piece", 1101)
-	c.expectText(t, "No new-chapter notifications yet.")
+	// C never subscribed: only the status line speaks, the table is empty.
+	if got := c.expectText(t, "Not subscribed. Press S to subscribe."); strings.Contains(got, "One Piece") || strings.Contains(got, "No new chapters yet.") {
+		t.Fatalf("unsubscribed terminal shows a row or the empty-table line: %s", got)
+	}
 
 	a.key(tcell.KeyRune, 'u')
-	a.expectText(t, "Not subscribed.")
+	a.expectText(t, "✓ Unsubscribed.")
 	release.TotalChapters = 1102
 	if err := server.NotifyChapterReleased(t.Context(), release); err != nil {
 		t.Fatal(err)
@@ -462,5 +528,27 @@ func TestF5MultipleTerminalsReceiveOnlyWhileSubscribed(t *testing.T) {
 		case <-deadline.C:
 			return
 		}
+	}
+}
+
+func TestF5UnsubscribeWithEmptyListKeepsTheHint(t *testing.T) {
+	peer := loopback(t)
+	ui := startTerminal(t, peer.LocalAddr().String())
+	token := ui.login(t, "alice")
+	ui.key(tcell.KeyF5, 0)
+	ui.expectText(t, "Not subscribed. Press S to subscribe.")
+	ui.key(tcell.KeyRune, 's')
+	from := expectRequest(t, peer, "subscribe", token)
+	send(t, peer, from, `{"type":"subscribed"}`)
+	ui.expectText(t, "Subscription acknowledged.")
+	ui.key(tcell.KeyRune, 'u')
+	expectRequest(t, peer, "unsubscribe", token)
+	send(t, peer, from, `{"type":"unsubscribed"}`)
+	got := ui.expectText(t, "✓ Unsubscribed.")
+	if !strings.Contains(got, "Not subscribed. Press S to subscribe.") {
+		t.Fatalf("empty list says nothing after unsubscribing: %s", got)
+	}
+	if header, hint, status, help := ui.lineOf(t, "Received"), ui.lineOf(t, "Not subscribed"), ui.lineOf(t, "✓ Unsubscribed."), ui.lineOf(t, "S Subscribe"); hint != header+1 || status != help-1 {
+		t.Fatalf("header %d, hint %d, status %d, help %d", header, hint, status, help)
 	}
 }

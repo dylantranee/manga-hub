@@ -88,16 +88,19 @@ func run() (err error) {
 	var shell *tui.Shell
 	var library *screens.Library
 	var login *screens.Login
+	var browser *screens.Browser
 
 	// endSession is the one way out of a login: the Logout key, an expired
 	// token on TCP (auth_error) and a 401 from the API all come here. UI
 	// goroutine only.
-	endSession := func(status string) {
+	endSession := func(expired bool) {
 		session.Logout() // fires OnLogout: stops the sync client
 		library.Reset()
+		browser.Reset()
 		login.Reset()
 		_ = shell.Show(tui.ScreenLogin)
-		shell.SetStatus(status)
+		shell.SetStatus("")
+		login.ShowEnded(expired)
 	}
 
 	shell = tui.NewShell([]tui.Shortcut{
@@ -106,13 +109,13 @@ func run() (err error) {
 		{Key: tcell.KeyF4, Label: "Discussion", Screen: tui.ScreenDiscussion},
 		{Key: tcell.KeyF5, Label: "Notifications", Screen: tui.ScreenNotifications},
 		{Key: tcell.KeyF6, Label: "Status", Screen: tui.ScreenStatus},
-		{Key: tcell.KeyF10, Label: "Logout", Action: func() { endSession("Logged out") }},
+		{Key: tcell.KeyF10, Label: "Logout", Action: func() { endSession(false) }},
 	}, focus)
 	shell.Allowed = session.LoggedIn
 
 	deps := screens.Deps{
 		API: client, Session: session, Dispatch: dispatch, Nav: shell, Focus: focus, Log: log, Guard: guard,
-		Expired: func() { endSession("Session expired, log in again") },
+		Expired: func() { endSession(true) },
 	}
 	details := screens.NewDetails(deps)
 	library = screens.NewLibrary(deps)
@@ -141,7 +144,8 @@ func run() (err error) {
 	})
 
 	login = screens.NewLogin(deps)
-	own := []tui.Screen{login, screens.NewBrowser(deps, details), details, library}
+	browser = screens.NewBrowser(deps, details)
+	own := []tui.Screen{login, browser, details, library}
 
 	// ---- Partner screens (Khoi Nguyen): register Discussion, Notifications and Connection Status here. ----
 	// See docs/CONTRACTS.md for this block and the approved partner imports.
@@ -196,7 +200,7 @@ func run() (err error) {
 // events go to the Library screen on the UI goroutine. An auth_error (for
 // example an expired token) ends the session.
 func startSync(ctx context.Context, addr string, login tui.LoginEvent, session *tui.Session,
-	d tui.Dispatcher, guard *tui.Guard, library *screens.Library, endSession func(string), log *slog.Logger) {
+	d tui.Dispatcher, guard *tui.Guard, library *screens.Library, endSession func(expired bool), log *slog.Logger) {
 	current := func() bool { return session.Generation() == login.Gen }
 	c := syncclient.New(addr, login.Token)
 	c.OnState = func(st syncclient.State) {
@@ -204,7 +208,7 @@ func startSync(ctx context.Context, addr string, login tui.LoginEvent, session *
 		if st.Status == syncclient.AuthFailed {
 			d.Dispatch(func() {
 				if current() {
-					endSession("Session expired, log in again")
+					endSession(true)
 				}
 			})
 		}

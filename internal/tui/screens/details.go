@@ -2,6 +2,7 @@ package screens
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -21,6 +22,7 @@ type Details struct {
 	cache  *tview.TextView
 	msg    *tview.TextView
 	id     string
+	title  string // of the loaded manga, for messages
 	loaded bool
 	seq    int
 }
@@ -65,7 +67,7 @@ func (v *Details) OnShow() {
 		v.body.SetText("Pick a manga in the Browser first.")
 		return
 	}
-	v.body.SetText("Loading...")
+	v.body.SetText("Loading…")
 	v.seq++
 	seq, id := v.seq, v.id
 	type result struct {
@@ -85,6 +87,7 @@ func (v *Details) OnShow() {
 			return
 		}
 		v.loaded = true
+		v.title = r.m.Title
 		v.body.SetText(render(r.m))
 		if r.cache != "" {
 			v.cache.SetText("X-Cache: " + r.cache)
@@ -109,14 +112,19 @@ func (v *Details) add() {
 		return
 	}
 	id := v.id
-	showInfo(v.msg, "Adding...")
+	showInfo(v.msg, "Adding…")
 	async(v.deps, func(ctx context.Context) (api.Entry, error) {
 		return v.deps.API.AddToLibrary(ctx, id, "")
 	}, func(e api.Entry, err error) {
+		var apiErr *api.Error
+		if errors.As(err, &apiErr) && apiErr.Code == "already_in_library" {
+			showError(v.msg, errors.New(titleOr(v.title, id)+" is already in your library."))
+			return
+		}
 		if err != nil {
 			v.deps.fail(v.msg, err)
 			return
 		}
-		showInfo(v.msg, fmt.Sprintf("Added to library as %s", e.Status))
+		showSuccess(v.msg, fmt.Sprintf("Added %s to your library as %s.", titleOr(e.Title, e.MangaID), e.Status))
 	})
 }

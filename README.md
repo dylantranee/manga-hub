@@ -84,7 +84,7 @@ go test -race ./...
 
 ## Live discussion
 
-After login, open **F4**. Pick a room with **↑/↓** and press **Enter** to join it. General works even if the catalog is down. To find a manga room, press **↑** from General (or **Tab**) to reach Search, type a title or author and press **Enter**; the cursor returns to the results. After joining, the cursor moves to Message: type and press **Enter** to send. **Tab** moves between Search, the room list, the chat and Message; with the chat focused, **↑/↓** scroll it. **Ctrl+L** leaves the room.
+After login, open **F4**. Pick a room with **↑/↓** and press **Enter** to join it. General works even if the catalog is down. To find a manga room, press **Shift+Tab** to reach Search, type a title or author and press **Enter**; the cursor returns to the results. After joining, the cursor moves to Message: type and press **Enter** to send. **Tab** moves between Search, the room list, the chat and Message; with the chat focused, **↑/↓** scroll it. **Ctrl+L** leaves the room.
 
 On joining, the chat shows the room's last 50 messages, then who else is there ("bob is here" or "No one else is here"). After that, others joining and leaving show as their own lines. The joined room is green in the list. Chat history is stored in the backend database (`BACKEND_DB_PATH`) and survives a restart.
 

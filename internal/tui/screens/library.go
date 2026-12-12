@@ -37,16 +37,15 @@ type Library struct {
 // NewLibrary builds the Library screen.
 func NewLibrary(d Deps) *Library {
 	l := &Library{deps: d, msg: message()}
-	l.table = tview.NewTable().SetSelectable(true, false).SetFixed(1, 0)
+	// ↑ on the first row wraps to the last and ↓ on the last to the first,
+	// as in the Browser's result list.
+	l.table = tview.NewTable().SetSelectable(true, false).SetFixed(1, 0).SetWrapSelection(true, false)
+	// The white selection bar stays on the row while its edit form is open,
+	// so it always shows which entry is being edited.
 	l.table.SetSelectedFunc(func(row, _ int) { l.edit(row) })
-	l.table.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
-		if ev.Key() == tcell.KeyRune && ev.Rune() == 'r' {
-			l.reload()
-			return nil
-		}
-		return ev
-	})
-	l.table.SetBorder(true).SetTitle(" Entries ")
+	// No box of its own: the outer "My Library" frame and the yellow column
+	// headers already mark the table, and a second frame would sit right
+	// against the first.
 
 	l.chapter = tview.NewInputField().SetLabel("Chapter ").SetFieldWidth(8)
 	l.status = tview.NewDropDown().SetLabel("Status ").SetOptions(statuses, nil)
@@ -54,9 +53,9 @@ func NewLibrary(d Deps) *Library {
 		AddFormItem(l.chapter).
 		AddFormItem(l.status).
 		AddButton("Save", l.save).
-		AddButton("Cancel", func() { d.Focus(l.table) }).
+		AddButton("Cancel", l.closeForm).
 		SetHorizontal(true)
-	l.form.SetCancelFunc(func() { d.Focus(l.table) })
+	l.form.SetCancelFunc(l.closeForm)
 	// Form pads 1 row top and bottom by default, which leaves no room inside
 	// the 3-row slot below.
 	l.form.SetBorder(true).SetTitle(" Edit progress ").SetBorderPadding(0, 0, 1, 1)
@@ -65,13 +64,30 @@ func NewLibrary(d Deps) *Library {
 		AddItem(l.table, 0, 1, true).
 		AddItem(l.form, 3, 0, false).
 		AddItem(l.msg, 1, 0, false).
-		AddItem(helpLine("Enter", "Edit selected", "r", "Reload", "Esc", "Back to list"), 1, 0, false)
+		AddItem(helpLine("Enter", "Edit selected", "Esc", "Back to list"), 1, 0, false)
 	l.root.SetBorder(true).SetTitle(" My Library ")
+	l.showForm(false)
 	return l
 }
 
+// showForm shows the edit form only while an entry is being edited, so an
+// empty form never sits under the table.
+func (l *Library) showForm(show bool) {
+	height := 0
+	if show {
+		height = 3
+	}
+	l.root.ResizeItem(l.form, height, 0)
+}
+
+// closeForm hides the form and returns to the list.
+func (l *Library) closeForm() {
+	l.showForm(false)
+	l.deps.Focus(l.table)
+}
+
 func (l *Library) Name() string          { return tui.ScreenLibrary }
-func (l *Library) Root() tview.Primitive { return l.root }
+func (l *Library) Root() tview.Primitive { return collapsingFlex{l.root, l.msg} }
 
 func (l *Library) OnShow() {
 	l.deps.Focus(l.table)
@@ -81,7 +97,7 @@ func (l *Library) OnShow() {
 func (l *Library) reload() {
 	l.seq++
 	seq := l.seq
-	showInfo(l.msg, "Loading...")
+	showInfo(l.msg, "Loading…")
 	async(l.deps, func(ctx context.Context) ([]api.Entry, error) {
 		return l.deps.API.Library(ctx)
 	}, func(entries []api.Entry, err error) {
@@ -111,15 +127,26 @@ func (l *Library) Reset() {
 	l.model.Set(nil)
 	l.render()
 	l.msg.SetText("")
+	l.showForm(false)
 }
 
 // ApplyEvent shows a progress change from another session if its version is
 // newer than the shown one. Call it on the UI goroutine (via Dispatch).
+// title is the shown title of the entry with mangaID, or the ID itself.
+func (l *Library) title(mangaID string) string {
+	for _, e := range l.model.Entries() {
+		if e.MangaID == mangaID {
+			return titleOr(e.Title, mangaID)
+		}
+	}
+	return mangaID
+}
+
 func (l *Library) ApplyEvent(ev syncclient.Event) {
 	switch l.model.ApplyEvent(ev) {
 	case libraryview.Applied:
 		l.render()
-		showInfo(l.msg, fmt.Sprintf("Synced from another session: %s chapter %d (%s)", ev.MangaID, ev.Chapter, ev.Status))
+		showInfo(l.msg, fmt.Sprintf("Synced from another session: %s, chapter %d, %s.", l.title(ev.MangaID), ev.Chapter, ev.Status))
 	case libraryview.Unknown:
 		l.reload()
 	case libraryview.Stale:
@@ -189,6 +216,7 @@ func (l *Library) edit(row int) {
 	l.status.SetCurrentOption(max(slices.Index(statuses, e.Status), 0))
 	l.form.SetTitle(" Edit progress: " + tview.Escape(e.Title) + " ")
 	l.form.SetFocus(0)
+	l.showForm(true)
 	l.deps.Focus(l.form)
 }
 
@@ -199,12 +227,12 @@ func (l *Library) save() {
 	}
 	chapter, err := strconv.Atoi(l.chapter.GetText())
 	if err != nil {
-		l.msg.SetText("[red]Chapter must be a whole number[-]")
+		l.msg.SetText("[red]Chapter must be a whole number.[-]")
 		return
 	}
 	_, status := l.status.GetCurrentOption()
 	id, epoch := l.selected, l.epoch
-	showInfo(l.msg, "Saving...")
+	showInfo(l.msg, "Saving…")
 	async(l.deps, func(ctx context.Context) (api.Entry, error) {
 		return l.deps.API.UpdateProgress(ctx, id, chapter, status)
 	}, func(e api.Entry, err error) {
@@ -217,7 +245,7 @@ func (l *Library) save() {
 		}
 		l.model.Upsert(e)
 		l.render()
-		showInfo(l.msg, fmt.Sprintf("Saved: chapter %d, %s (version %d)", e.CurrentChapter, e.Status, e.Version))
-		l.deps.Focus(l.table)
+		showSuccess(l.msg, fmt.Sprintf("Saved %s: chapter %d, %s.", titleOr(e.Title, e.MangaID), e.CurrentChapter, e.Status))
+		l.closeForm()
 	})
 }

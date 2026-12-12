@@ -14,7 +14,8 @@ import (
 
 func (s *Screen) build() {
 	// Keep General and both category labels visible while manga rows scroll.
-	s.rooms = tview.NewTable().SetFixed(3, 0).SetSelectable(true, false)
+	// ↑ on the first room wraps to the last and ↓ on the last to the first.
+	s.rooms = tview.NewTable().SetFixed(3, 0).SetSelectable(true, false).SetWrapSelection(true, false)
 	s.rooms.SetFocusFunc(func() { s.listFocused = true; s.paintRooms() })
 	s.rooms.SetBlurFunc(func() { s.listFocused = false; s.paintRooms() })
 	s.rooms.SetSelectedFunc(func(row, _ int) {
@@ -26,29 +27,14 @@ func (s *Screen) build() {
 	s.query.SetChangedFunc(func(string) {
 		if !s.resetting {
 			s.cancelCatalogSearch()
-			s.catalog.SetText("Enter to search manga")
+			// Clear any old catalog message; Enter runs the search.
+			s.catalog.SetText("")
 		}
 	})
 	s.query.SetDoneFunc(func(key tcell.Key) {
 		if key == tcell.KeyEnter {
 			s.search()
 		}
-	})
-	// Down leaves the search box for the list, and Up from the list's first
-	// room returns to it, as on the Browser screen.
-	s.query.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
-		if ev.Key() == tcell.KeyDown {
-			s.focus(s.rooms)
-			return nil
-		}
-		return ev
-	})
-	s.rooms.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
-		if row, _ := s.rooms.GetSelection(); ev.Key() == tcell.KeyUp && row == firstRoomRow {
-			s.focus(s.query)
-			return nil
-		}
-		return ev
 	})
 	s.catalog = tview.NewTextView()
 	left := tview.NewFlex().SetDirection(tview.FlexRow)
@@ -67,6 +53,7 @@ func (s *Screen) build() {
 		}
 	})
 	right := tview.NewFlex().SetDirection(tview.FlexRow)
+	s.chat = right
 	right.SetBorder(true).SetTitle(" Chat ")
 	right.AddItem(s.room, 1, 0, false).
 		AddItem(s.history, 0, 1, true).
@@ -99,6 +86,13 @@ func (s *Screen) render(snap discussionclient.Snapshot) {
 	}
 	s.room.SetText(displayText(room))
 	s.draft.SetDisabled(st.Membership != discussionclient.Joined)
+	// The message box exists only while a room is joined; before that the
+	// header says to choose a room.
+	draftHeight := 0
+	if st.Membership == discussionclient.Joined {
+		draftHeight = 1
+	}
+	s.chat.ResizeItem(s.draft, draftHeight, 0)
 
 	joined := ""
 	if st.Membership == discussionclient.Joined {

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 
 	"github.com/dylantranee/manga-hub/internal/tui"
@@ -54,13 +55,50 @@ func (d Deps) fail(v *tview.TextView, err error) {
 }
 
 // errorText turns an API error into a message for the user.
+// friendlyErrors replaces backend error codes the TUI can trigger with
+// sentences. The backend's own wording is part of the HTTP contract and stays.
+var friendlyErrors = map[string]string{
+	"invalid_credentials": "Wrong username or password.",
+	"username_taken":      "That username is taken.",
+	"catalog_unavailable": "The catalog is unavailable. Try again.",
+	"already_in_library":  "Already in your library.",
+	"entry_not_found":     "This manga is not in your library.",
+	"manga_not_found":     "Manga not found.",
+}
+
+// apiErrorText is a sentence for a backend error: a known code's wording,
+// otherwise the backend message with a capital letter and a period.
+func apiErrorText(e *api.Error) string {
+	if text, ok := friendlyErrors[e.Code]; ok {
+		return text
+	}
+	if e.Code == "invalid_input" {
+		if strings.Contains(e.Message, "characters") {
+			return "Username: 1 to 32 characters. Password: at least 8 characters."
+		}
+		return "Enter a username and password."
+	}
+	return asSentence(e.Message)
+}
+
+func asSentence(text string) string {
+	if text == "" {
+		return text
+	}
+	text = strings.ToUpper(text[:1]) + text[1:]
+	if !strings.HasSuffix(text, ".") {
+		text += "."
+	}
+	return text
+}
+
 func errorText(err error) string {
 	var apiErr *api.Error
 	switch {
 	case errors.As(err, &apiErr):
-		return apiErr.Message
+		return apiErrorText(apiErr)
 	case errors.Is(err, api.ErrUnavailable):
-		return "Backend unreachable or not responding; try again"
+		return "Can't reach the server. Try again."
 	default:
 		return err.Error()
 	}
@@ -74,6 +112,20 @@ func showError(v *tview.TextView, err error) {
 // showInfo writes msg to v.
 func showInfo(v *tview.TextView, msg string) {
 	v.SetText(tview.Escape(msg))
+}
+
+// showSuccess writes msg to v in green with a check mark, so a finished
+// change stands out as clearly as an error does in red.
+func showSuccess(v *tview.TextView, msg string) {
+	v.SetText("[green]✓ " + tview.Escape(msg) + "[-]")
+}
+
+// titleOr returns title, or id when the backend sent no title.
+func titleOr(title, id string) string {
+	if title == "" {
+		return id
+	}
+	return title
 }
 
 // helpLine shows key/label pairs with the keys in yellow, like the shell's
@@ -91,4 +143,27 @@ func helpLine(pairs ...string) *tview.TextView {
 
 func message() *tview.TextView {
 	return tview.NewTextView().SetDynamicColors(true)
+}
+
+// unfocusedSelection draws a table's selected row like any other row; set it
+// on blur, and tcell.StyleDefault (reversed bar) on focus.
+func unfocusedSelection(t *tview.Table) tcell.Style {
+	return tcell.StyleDefault.Foreground(tview.Styles.PrimaryTextColor).Background(t.GetBackgroundColor())
+}
+
+// collapsingFlex is a Flex that gives msg no row while it is empty, so an
+// empty message line leaves no gap. It resizes while drawing, on the UI
+// goroutine.
+type collapsingFlex struct {
+	*tview.Flex
+	msg *tview.TextView
+}
+
+func (f collapsingFlex) Draw(screen tcell.Screen) {
+	height := 0
+	if f.msg.GetText(true) != "" {
+		height = 1
+	}
+	f.ResizeItem(f.msg, height, 0)
+	f.Flex.Draw(screen)
 }

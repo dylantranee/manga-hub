@@ -2,6 +2,9 @@ package screens
 
 import (
 	"context"
+	"errors"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/rivo/tview"
 
@@ -32,11 +35,19 @@ func NewLogin(d Deps) *Login {
 		AddFormItem(l.pass).
 		AddButton("Login", l.login).
 		AddButton("Register", l.register)
-	l.form.SetBorder(true).SetTitle(" MangaHub: log in or register ")
+	// One MangaHub frame holds the form, its message and its help line, as
+	// every other screen's frame holds its own.
+	// No side padding on the form, so its fields line up with the message
+	// and help line below; one blank row separates the buttons from them.
+	l.form.SetBorderPadding(1, 1, 0, 0)
+	box := tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(l.form, 7, 0, true).
+		AddItem(l.msg, 1, 0, false).
+		AddItem(helpLine("Tab", "Next field", "Enter", "Press button", "Ctrl+C", "Quit"), 1, 0, false)
+	box.SetBorder(true).SetTitle(" MangaHub ")
 	l.root = tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(l.form, 9, 0, true).
-		AddItem(l.msg, 2, 0, false).
-		AddItem(tview.NewTextView().SetText("Tab moves between fields and buttons; Enter presses a button."), 1, 0, false)
+		AddItem(box, 11, 0, true).
+		AddItem(nil, 0, 1, false)
 	return l
 }
 
@@ -52,9 +63,12 @@ func (l *Login) login() {
 	if l.busy {
 		return
 	}
-	l.busy = true
 	username, password := l.user.GetText(), l.pass.GetText()
-	showInfo(l.msg, "Logging in...")
+	if !l.check(username, password, false) {
+		return
+	}
+	l.busy = true
+	showInfo(l.msg, "Logging in…")
 	async(l.deps, func(ctx context.Context) (api.Session, error) {
 		return l.deps.API.Login(ctx, username, password)
 	}, func(s api.Session, err error) {
@@ -76,9 +90,12 @@ func (l *Login) register() {
 	if l.busy {
 		return
 	}
-	l.busy = true
 	username, password := l.user.GetText(), l.pass.GetText()
-	showInfo(l.msg, "Creating account...")
+	if !l.check(username, password, true) {
+		return
+	}
+	l.busy = true
+	showInfo(l.msg, "Creating account…")
 	async(l.deps, func(ctx context.Context) (api.User, error) {
 		return l.deps.API.Register(ctx, username, password)
 	}, func(u api.User, err error) {
@@ -88,7 +105,7 @@ func (l *Login) register() {
 			return
 		}
 		l.deps.Log.Info("registered", "user_id", u.ID)
-		showInfo(l.msg, "Account "+u.Username+" created; press Login.")
+		showSuccess(l.msg, "Account "+u.Username+" created. Press Login.")
 	})
 }
 
@@ -99,4 +116,47 @@ func (l *Login) Reset() {
 	l.user.SetText("")
 	l.pass.SetText("")
 	l.msg.SetText("")
+}
+
+// check says what is missing or wrong before anything is sent, using the
+// backend's rules (username trimmed, 1 to 32 characters; password at least 8
+// characters and at most 72 bytes), and moves the cursor to that field. The
+// length rules apply to Register only; Login just needs both fields.
+func (l *Login) check(username, password string, register bool) bool {
+	username = strings.TrimSpace(username)
+	problem, field := "", 0
+	switch {
+	case username == "" && password == "":
+		problem = "Enter a username and password."
+	case username == "":
+		problem = "Enter a username."
+	case password == "":
+		problem, field = "Enter a password.", 1
+	case register && utf8.RuneCountInString(username) > 32:
+		problem = "Username must be at most 32 characters."
+	case register && utf8.RuneCountInString(password) < 8:
+		problem, field = "Password must be at least 8 characters.", 1
+	case register && len(password) > 72:
+		problem, field = "Password must be at most 72 bytes.", 1
+	}
+	if problem == "" {
+		return true
+	}
+	showError(l.msg, errors.New(problem))
+	l.form.SetFocus(field)
+	if l.deps.Focus != nil {
+		l.deps.Focus(l.form)
+	}
+	return false
+}
+
+// ShowEnded tells the user, under the MangaHub box, why the login ended:
+// a green confirmation after Logout, or red when the session expired and
+// they have to log in again.
+func (l *Login) ShowEnded(expired bool) {
+	if expired {
+		showError(l.msg, errors.New("Session expired. Log in again."))
+		return
+	}
+	showSuccess(l.msg, "Logged out.")
 }

@@ -17,13 +17,28 @@ import (
 	"github.com/dylantranee/manga-hub/internal/tui/screens"
 )
 
-func TestLibraryEditFormFieldsAreVisible(t *testing.T) {
-	text := draw(t, screens.NewLibrary(screens.Deps{}).Root())
-	for _, label := range []string{"Chapter", "Status", "Save", "Cancel"} {
+func TestLibraryEditFormShowsOnlyWhileEditing(t *testing.T) {
+	lib, table := showLibrary(t, `[{"manga_id":"one-piece","title":"One Piece","status":"reading","current_chapter":5,"total_chapters":1200,"version":1}]`)
+	if text := draw(t, lib.Root()); strings.Contains(text, "Edit progress") {
+		t.Fatalf("edit form shown before a row was chosen; screen:\n%s", text)
+	}
+	press(table, tcell.KeyEnter)
+	text := draw(t, lib.Root())
+	for _, label := range []string{"Edit progress: One Piece", "Chapter", "Status", "Save", "Cancel"} {
 		if !strings.Contains(text, label) {
 			t.Errorf("%q not drawn; screen:\n%s", label, text)
 		}
 	}
+	// Esc in the form cancels and the form goes away again. The form is the
+	// second item of the screen's layout; give it real focus first.
+	form := lib.Root().(interface{ GetItem(int) tview.Primitive }).GetItem(1)
+	var item tview.Primitive
+	form.Focus(func(p tview.Primitive) { item = p; p.Focus(func(tview.Primitive) {}) })
+	press(item, tcell.KeyEscape)
+	if text := draw(t, lib.Root()); strings.Contains(text, "Edit progress") {
+		t.Fatalf("edit form still shown after Esc; screen:\n%s", text)
+	}
+
 }
 
 // uiQueue stands in for the UI goroutine: Dispatch queues f, and the test
@@ -150,12 +165,72 @@ func TestLibraryIsBoxedLikeTheOtherScreens(t *testing.T) {
 	if !strings.Contains(lines[0], " My Library ") {
 		t.Errorf("outer border title not on the first line: %q", lines[0])
 	}
-	if !strings.Contains(text, " Entries ") {
-		t.Errorf("table box not titled Entries; screen:\n%s", text)
+	if strings.Contains(text, " Entries ") || strings.Contains(lines[1], "┌") {
+		t.Errorf("table has a second frame inside My Library; screen:\n%s", text)
+	}
+	if strings.Contains(text, "Reload") {
+		t.Error("help line still offers Reload")
 	}
 	for _, line := range lines {
 		if strings.Contains(line, "Enter Edit selected") && !strings.HasPrefix(line, "│") {
 			t.Errorf("help line is outside the box: %q", line)
 		}
+	}
+}
+
+func TestLibrarySaveClosesTheFormAndSelectionWraps(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, `{"entries":[
+				{"manga_id":"one-piece","title":"One Piece","status":"reading","current_chapter":5,"total_chapters":1200,"version":1},
+				{"manga_id":"berserk","title":"Berserk","status":"reading","current_chapter":1,"total_chapters":380,"version":1}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"entry":{"manga_id":"one-piece","title":"One Piece","status":"reading","current_chapter":6,"total_chapters":1200,"version":2}}`)
+	}))
+	t.Cleanup(srv.Close)
+	ui := make(uiQueue, 1)
+	var focused tview.Primitive
+	lib := screens.NewLibrary(screens.Deps{
+		API:      api.New(srv.URL, tui.NewSession(), 5*time.Second),
+		Dispatch: ui,
+		Focus:    func(p tview.Primitive) { focused = p },
+		Guard:    &tui.Guard{},
+	})
+	lib.OnShow()
+	ui.next(t)
+	table := focused
+	table.Focus(func(tview.Primitive) {})
+	draw(t, lib.Root())
+
+	// Up on the first row wraps to the last.
+	press(table, tcell.KeyUp)
+	if bg := backgroundOf(t, lib.Root(), "Berserk"); bg == backgroundOf(t, lib.Root(), "Title") {
+		t.Fatal("Up on the first row did not wrap to the last")
+	}
+	press(table, tcell.KeyDown)
+
+	// Edit One Piece and save: the form closes.
+	press(table, tcell.KeyEnter)
+	form := focused
+	var item tview.Primitive
+	form.Focus(func(p tview.Primitive) { item = p; p.Focus(func(tview.Primitive) {}) })
+	press(item, tcell.KeyTab) // chapter -> status
+	press(item, tcell.KeyTab) // status -> Save
+	form.Focus(func(p tview.Primitive) { item = p; p.Focus(func(tview.Primitive) {}) })
+	press(item, tcell.KeyEnter)
+	ui.next(t)
+	if text := draw(t, lib.Root()); !strings.Contains(text, "✓ Saved One Piece: chapter 6, reading.") || strings.Contains(text, "Edit progress") {
+		t.Fatalf("save did not finish and close the form; screen:\n%s", text)
+	}
+	if c := colorOf(t, lib.Root(), "✓ Saved"); c != tcell.ColorGreen {
+		t.Fatalf("success line color = %v, want green", c)
+	}
+	if strings.Contains(draw(t, lib.Root()), "version") {
+		t.Fatal("success line still shows the version")
+	}
+	// Back in the list, the saved row keeps the white bar.
+	if bg, plain := backgroundOf(t, lib.Root(), "One Piece"), backgroundOf(t, lib.Root(), "Berserk"); bg == plain || bg == tcell.ColorGreen {
+		t.Fatalf("saved row background = %v, want the white bar", bg)
 	}
 }

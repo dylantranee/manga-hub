@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/gdamore/tcell/v2"
@@ -18,10 +17,6 @@ const general = "general"
 
 // firstRoomRow is General's row, below the COMMUNITY heading.
 const firstRoomRow = 1
-
-// roomPageSize is how many manga rooms one search shows. The search asks for
-// one more so the screen knows when results were cut off.
-const roomPageSize = 20
 
 type roomChoice struct {
 	id    string
@@ -64,7 +59,7 @@ func (s *Screen) search() {
 	s.mu.Unlock()
 	s.deps.Guard.Go(func() {
 		defer s.workers.Done()
-		found, err := s.deps.API.SearchLimit(ctx, query, roomPageSize+1)
+		found, err := s.deps.API.Search(ctx, query)
 		if ctx.Err() != nil {
 			return
 		}
@@ -95,10 +90,6 @@ func (s *Screen) applySearch(found []api.Manga, err error) {
 		return
 	}
 
-	truncated := len(found) > roomPageSize
-	if truncated {
-		found = found[:roomPageSize]
-	}
 	choices := make([]roomChoice, 0, len(found))
 	seen := map[string]bool{general: true}
 	for _, manga := range found {
@@ -115,17 +106,15 @@ func (s *Screen) applySearch(found []api.Manga, err error) {
 	}
 	s.renderRooms(choices)
 
-	parts := []string{"No manga rooms found"}
-	if len(choices) != 0 {
-		parts[0] = strconv.Itoa(len(choices)) + " manga rooms"
-	}
-	if truncated {
-		parts = append(parts, "Refine search")
+	// The line stays empty when rooms were found; it only reports problems.
+	var parts []string
+	if len(choices) == 0 {
+		parts = append(parts, "No manga rooms found.")
 	}
 	if len(found) != len(choices) {
-		parts = append(parts, "Some IDs cannot be used")
+		parts = append(parts, "Some IDs cannot be used.")
 	}
-	s.catalog.SetText(strings.Join(parts, ". "))
+	s.catalog.SetText(strings.Join(parts, " "))
 }
 
 func (s *Screen) renderRooms(manga []roomChoice) {
@@ -147,6 +136,9 @@ func (s *Screen) renderRooms(manga []roomChoice) {
 		}
 	}
 	s.paintRooms()
+	// tview keeps following the last row once it was visible, which would
+	// open a fresh list scrolled to the bottom; start new rooms at the top.
+	s.rooms.ScrollToBeginning()
 	s.rooms.Select(selected, 0)
 }
 

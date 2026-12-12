@@ -44,6 +44,15 @@ type Screen struct {
 	table      *tview.Table
 	displayGen uint64
 	history    []received
+	// lastStatus and unsubscribed tell a confirmed unsubscribe ("✓
+	// Unsubscribed.") apart from never having subscribed. UI goroutine only.
+	lastStatus   notificationclient.Status
+	unsubscribed bool
+	// statusText is feedback on the subscription (with color tags), drawn
+	// on the line above the help line; "" hides that line. emptyText is
+	// what an empty list says under its headers.
+	statusText string
+	emptyText  string
 }
 
 // received is a chapter alert with the local time it reached the screen.
@@ -63,7 +72,8 @@ func New(dispatch tui.Dispatcher, session *tui.Session, addr string, log *slog.L
 		status:   tview.NewTextView().SetDynamicColors(true),
 		table:    tview.NewTable().SetFixed(1, 0),
 	}
-	s.table.SetBorder(true).SetTitle(" New chapters ")
+	// No box of its own inside the Notifications frame; the yellow column
+	// headers mark the table, as on the Library screen.
 	help := tview.NewTextView().SetDynamicColors(true).
 		SetText("[yellow]S[-] Subscribe   [yellow]U[-] Unsubscribe   [yellow]↑/↓[-] Move")
 	s.root = tview.NewFlex().SetDirection(tview.FlexRow).
@@ -202,6 +212,7 @@ func (s *Screen) syncGeneration() {
 	if gen != s.displayGen {
 		s.displayGen = gen
 		s.history = nil
+		s.lastStatus, s.unsubscribed = notificationclient.Unsubscribed, false
 		s.renderHistory()
 	}
 }
@@ -210,26 +221,44 @@ func (s *Screen) renderState() {
 	s.syncGeneration()
 	state := s.UDPState()
 	if state.Err != "" {
-		s.status.SetText("[red]" + tview.Escape(state.Err) + "[-]")
+		s.statusText, s.emptyText = "[red]"+tview.Escape(state.Err)+"[-]", ""
+		s.renderHistory()
 		return
 	}
-	var text string
+	// A redraw can skip the brief Unsubscribing state, so leaving Subscribed
+	// for Unsubscribed also counts as a confirmed unsubscribe.
+	switch {
+	case state.Status != notificationclient.Unsubscribed:
+		s.unsubscribed = false
+	case s.lastStatus == notificationclient.Unsubscribing || s.lastStatus == notificationclient.Subscribed:
+		s.unsubscribed = true
+	}
+	s.lastStatus = state.Status
+	// Results of S and U go on the line above the help line; what an empty
+	// list means goes under its headers.
+	var text, empty string
 	switch state.Status {
 	case notificationclient.Unsubscribed:
-		text = "Not subscribed."
+		empty = "Not subscribed. Press S to subscribe."
+		if s.unsubscribed {
+			text = "[green]✓ Unsubscribed.[-]"
+		}
 	case notificationclient.Subscribing:
-		text = "Subscribing... waiting for UDP acknowledgement."
+		text = "Subscribing… waiting for UDP acknowledgement."
 	case notificationclient.Subscribed:
-		text = "Subscription acknowledged."
+		// Green with a check, like other confirmed changes in the TUI.
+		text = "[green]✓ Subscription acknowledged.[-]"
+		empty = "No new chapters yet."
 	case notificationclient.Unsubscribing:
-		text = "Unsubscribing... waiting for UDP acknowledgement."
+		text = "Unsubscribing… waiting for UDP acknowledgement."
 	default:
 		text = "UDP inactive."
 		if s.session.LoggedIn() {
-			text = "Preparing UDP session..."
+			text = "Preparing UDP session…"
 		}
 	}
-	s.status.SetText(text)
+	s.statusText, s.emptyText = text, empty
+	s.renderHistory()
 }
 
 func (s *Screen) addEvent(ev notificationclient.Event) {
@@ -275,8 +304,16 @@ func (s *Screen) renderHistory() {
 	for c, col := range historyColumns {
 		s.table.SetCell(0, c, historyCell(c, col.header).SetTextColor(tcell.ColorYellow).SetSelectable(false))
 	}
+	s.status.SetText(s.statusText)
+	statusHeight := 0
+	if s.statusText != "" {
+		statusHeight = 1
+	}
+	s.root.ResizeItem(s.status, statusHeight, 0)
 	if len(s.history) == 0 {
-		s.table.SetCell(1, 0, tview.NewTableCell("No new-chapter notifications yet.").SetSelectable(false))
+		if s.emptyText != "" {
+			s.table.SetCell(1, 0, tview.NewTableCell(s.emptyText).SetSelectable(false))
+		}
 		// tview loops forever moving the selection when no row is
 		// selectable, so an empty table is not selectable at all.
 		s.table.SetSelectable(false, false)
