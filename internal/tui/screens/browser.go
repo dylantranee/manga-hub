@@ -21,8 +21,9 @@ type Browser struct {
 	results *tview.Table
 	msg     *tview.TextView
 	manga   []api.Manga
-	seq     int  // ignores replies to searches superseded by a newer one
-	loaded  bool // the first visit after login has shown the opening list
+	owned   map[string]bool // manga IDs already in the user's library
+	seq     int             // ignores replies to searches superseded by a newer one
+	loaded  bool            // the first visit after login has shown the opening list
 }
 
 // NewBrowser builds the Browser screen; selecting a result opens details.
@@ -61,30 +62,46 @@ func NewBrowser(d Deps, details *Details) *Browser {
 		AddItem(b.results, 0, 1, false).
 		AddItem(helpLine("Enter", "Search", "Ctrl+U", "Clear search", "Tab", "Results", "Esc", "Back to search"), 1, 0, false)
 	b.root.SetBorder(true).SetTitle(" Manga Browser ")
-	b.render()
+	b.render(false)
 	return b
 }
 
-// authorWidth fits the longest seeded author ("Muneyuki Kaneshiro").
-const authorWidth = 20
+// authorWidth fits the longest seeded author ("Muneyuki Kaneshiro");
+// ownedWidth fits the "In library" header.
+const (
+	authorWidth = 20
+	ownedWidth  = 10
+)
 
-// render draws the header and one row per result. A table with only the
+// render draws the header and one row per result. keepSelection keeps the
+// selected row when only the In library marks changed; new results start at
+// the first row. A table with only the
 // header is not selectable, because tview loops forever moving the
 // selection when no row can be selected.
-func (b *Browser) render() {
+func (b *Browser) render(keepSelection bool) {
+	row := 1
+	if keepSelection {
+		row, _ = b.results.GetSelection()
+	}
 	b.results.Clear()
 	header := func(text string) *tview.TableCell {
 		return tview.NewTableCell(text).SetTextColor(tcell.ColorYellow).SetSelectable(false)
 	}
 	b.results.SetCell(0, 0, header("Title").SetExpansion(1))
 	b.results.SetCell(0, 1, header(fmt.Sprintf("  %-*s", authorWidth, "Author")))
+	b.results.SetCell(0, 2, header(fmt.Sprintf("  %-*s", ownedWidth, "In library")))
 	for i, m := range b.manga {
+		mark := ""
+		if b.owned[m.ID] {
+			mark = "✓"
+		}
 		b.results.SetCell(i+1, 0, tview.NewTableCell(tview.Escape(m.Title)).SetExpansion(1))
 		b.results.SetCell(i+1, 1, tview.NewTableCell(tview.Escape(fmt.Sprintf("  %-*s", authorWidth, m.Author))))
+		b.results.SetCell(i+1, 2, tview.NewTableCell(fmt.Sprintf("  %-*s", ownedWidth, mark)))
 	}
 	b.results.SetSelectable(len(b.manga) > 0, false)
 	if len(b.manga) > 0 {
-		b.results.Select(1, 0)
+		b.results.Select(min(max(row, 1), len(b.manga)), 0)
 	}
 }
 
@@ -98,16 +115,46 @@ func (b *Browser) OnShow() {
 	if !b.loaded {
 		b.loaded = true
 		b.run(false)
+		return
 	}
+	// Back from Details or Library: the library may have changed.
+	b.refreshOwned()
+}
+
+// refreshOwned reloads which results are in the library and redraws the
+// In library column. A failed load keeps the previous marks.
+func (b *Browser) refreshOwned() {
+	seq := b.seq
+	async(b.deps, func(ctx context.Context) (map[string]bool, error) {
+		return b.loadOwned(ctx)
+	}, func(owned map[string]bool, err error) {
+		if seq != b.seq || err != nil {
+			return
+		}
+		b.owned = owned
+		b.render(true)
+	})
+}
+
+func (b *Browser) loadOwned(ctx context.Context) (map[string]bool, error) {
+	entries, err := b.deps.API.Library(ctx)
+	if err != nil {
+		return nil, err
+	}
+	owned := make(map[string]bool, len(entries))
+	for _, e := range entries {
+		owned[e.MangaID] = true
+	}
+	return owned, nil
 }
 
 // Reset clears the screen for logout, so the next login lists again.
 func (b *Browser) Reset() {
 	b.seq++
 	b.loaded = false
-	b.manga = nil
+	b.manga, b.owned = nil, nil
 	b.query.SetText("")
-	b.render()
+	b.render(false)
 	b.msg.SetText("")
 }
 
@@ -120,9 +167,19 @@ func (b *Browser) run(focusResults bool) {
 	b.seq++
 	seq := b.seq
 	showInfo(b.msg, "Searching…")
-	async(b.deps, func(ctx context.Context) ([]api.Manga, error) {
-		return b.deps.API.Search(ctx, q)
-	}, func(found []api.Manga, err error) {
+	type result struct {
+		found []api.Manga
+		owned map[string]bool
+	}
+	async(b.deps, func(ctx context.Context) (result, error) {
+		found, err := b.deps.API.Search(ctx, q)
+		if err != nil {
+			return result{}, err
+		}
+		// The In library marks are a hint: without them the results still show.
+		owned, _ := b.loadOwned(ctx)
+		return result{found, owned}, nil
+	}, func(r result, err error) {
 		if seq != b.seq {
 			return
 		}
@@ -130,8 +187,9 @@ func (b *Browser) run(focusResults bool) {
 			b.deps.fail(b.msg, err)
 			return
 		}
-		b.manga = found
-		b.render()
+		found := r.found
+		b.manga, b.owned = found, r.owned
+		b.render(false)
 		if len(found) == 0 {
 			showInfo(b.msg, "No results.")
 			return

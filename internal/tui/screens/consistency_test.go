@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -106,6 +107,10 @@ func TestBrowserArrowsStayInTheResults(t *testing.T) {
 func TestBrowserListsTheCatalogOnFirstVisit(t *testing.T) {
 	queries := make(chan string, 4)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/library" {
+			_, _ = io.WriteString(w, `{"entries":[]}`)
+			return
+		}
 		queries <- r.URL.Query().Get("q")
 		_, _ = io.WriteString(w, `{"manga":[{"id":"one-piece","title":"One Piece","author":"Eiichiro Oda"}]}`)
 	}))
@@ -190,5 +195,48 @@ func TestDetailsAddShowsAGreenSuccessLine(t *testing.T) {
 	}
 	if c := colorOf(t, v.Root(), "✓ Added"); c != tcell.ColorGreen {
 		t.Fatalf("success line color = %v, want green", c)
+	}
+}
+
+func TestBrowserMarksMangaAlreadyInTheLibrary(t *testing.T) {
+	var owned atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/library" {
+			if owned.Load() {
+				_, _ = io.WriteString(w, `{"entries":[{"manga_id":"berserk","title":"Berserk","status":"reading"}]}`)
+				return
+			}
+			_, _ = io.WriteString(w, `{"entries":[]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"manga":[{"id":"one-piece","title":"One Piece","author":"Eiichiro Oda"},{"id":"berserk","title":"Berserk","author":"Kentaro Miura"}]}`)
+	}))
+	t.Cleanup(srv.Close)
+	ui := make(uiQueue, 1)
+	b := screens.NewBrowser(screens.Deps{
+		API: api.New(srv.URL, tui.NewSession(), 5*time.Second), Dispatch: ui, Guard: &tui.Guard{},
+		Focus: func(tview.Primitive) {},
+	}, nil)
+	b.OnShow()
+	ui.next(t)
+	rowOf := func(title string) string {
+		for _, line := range strings.Split(draw(t, b.Root()), "\n") {
+			if strings.Contains(line, title) {
+				return line
+			}
+		}
+		t.Fatalf("%q not drawn", title)
+		return ""
+	}
+	if !strings.Contains(draw(t, b.Root()), "In library") || strings.Contains(rowOf("Berserk"), "✓") {
+		t.Fatal("header missing or Berserk marked before it was added")
+	}
+
+	// Berserk is added elsewhere (Details); coming back refreshes the marks.
+	owned.Store(true)
+	b.OnShow()
+	ui.next(t)
+	if !strings.Contains(rowOf("Berserk"), "✓") || strings.Contains(rowOf("One Piece"), "✓") {
+		t.Fatalf("marks after returning:\n%s\n%s", rowOf("Berserk"), rowOf("One Piece"))
 	}
 }
