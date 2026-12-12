@@ -27,7 +27,8 @@ func (s *Screen) build() {
 	s.query.SetChangedFunc(func(string) {
 		if !s.resetting {
 			s.cancelCatalogSearch()
-			s.catalog.SetText("Enter to search manga")
+			// Clear any old catalog message; Enter runs the search.
+			s.catalog.SetText("")
 		}
 	})
 	s.query.SetDoneFunc(func(key tcell.Key) {
