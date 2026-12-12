@@ -19,12 +19,13 @@ import (
 )
 
 type routerDeps struct {
-	Verifier  identitydomain.TokenVerifier
-	Accounts  *identityapp.Accounts
-	Release   *catalogapp.ReleaseChapters
-	Discovery *catalogapp.Discovery
-	Library   *libraryapp.Library
-	Log       *slog.Logger
+	Verifier   identitydomain.TokenVerifier
+	Accounts   *identityapp.Accounts
+	Release    *catalogapp.ReleaseChapters
+	Discovery  *catalogapp.Discovery
+	Library    *libraryapp.Library
+	Discussion *discussiontransport.Server
+	Log        *slog.Logger
 }
 
 func newRouter(d routerDeps) *gin.Engine {
@@ -44,7 +45,11 @@ func newRouter(d routerDeps) *gin.Engine {
 	catalogtransport.RegisterReleaseRoute(r, requireUser, identitytransport.RequireAdmin(), d.Release)
 	catalogtransport.RegisterDiscoveryRoutes(r, requireUser, d.Discovery)
 	librarytransport.RegisterRoutes(r, requireUser, d.Library)
-	discussiontransport.RegisterRoutes(r, requireUser)
+	if d.Discussion != nil {
+		d.Discussion.RegisterRoutes(r, requireUser)
+	} else {
+		discussiontransport.RegisterRoutes(r, requireUser)
+	}
 	return r
 }
 

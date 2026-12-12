@@ -13,6 +13,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -118,12 +119,22 @@ type Manga struct {
 	Description   string   `json:"description"`
 }
 
-// Search returns catalog manga matching query (title or author).
+// Search returns catalog manga matching query (title or author), up to the
+// backend's default limit.
 func (c *Client) Search(ctx context.Context, query string) ([]Manga, error) {
+	return c.search(ctx, url.Values{"q": {query}})
+}
+
+// SearchLimit is Search with an explicit result limit (1..50 per CONTRACTS.md).
+func (c *Client) SearchLimit(ctx context.Context, query string, limit int) ([]Manga, error) {
+	return c.search(ctx, url.Values{"q": {query}, "limit": {strconv.Itoa(limit)}})
+}
+
+func (c *Client) search(ctx context.Context, params url.Values) ([]Manga, error) {
 	var out struct {
 		Manga []Manga `json:"manga"`
 	}
-	_, err := c.do(ctx, http.MethodGet, "/api/manga?"+url.Values{"q": {query}}.Encode(), nil, &out, nil)
+	_, err := c.do(ctx, http.MethodGet, "/api/manga?"+params.Encode(), nil, &out, nil)
 	return out.Manga, err
 }
 

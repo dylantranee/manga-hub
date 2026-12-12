@@ -19,12 +19,14 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/gorilla/websocket"
 	"github.com/redis/go-redis/v9"
 	"golang.org/x/crypto/bcrypt"
 
 	catalogapp "github.com/dylantranee/manga-hub/internal/catalog/app"
 	catalogdomain "github.com/dylantranee/manga-hub/internal/catalog/domain"
 	cataloginfra "github.com/dylantranee/manga-hub/internal/catalog/infra"
+	discussiontransport "github.com/dylantranee/manga-hub/internal/discussion/transport"
 	identityapp "github.com/dylantranee/manga-hub/internal/identity/app"
 	identitydomain "github.com/dylantranee/manga-hub/internal/identity/domain"
 	identityinfra "github.com/dylantranee/manga-hub/internal/identity/infra"
@@ -161,6 +163,8 @@ type harnessOpts struct {
 	// Publisher receives library progress events; nil uses a
 	// recordingPublisher, available as harness.publisher.
 	Publisher librarydomain.ProgressPublisher
+	// Discussion supplies the instance used by the production-style mount.
+	Discussion *discussiontransport.Server
 }
 
 // newHarness builds the real router with the real identity stack on a
@@ -195,12 +199,13 @@ func newHarness(t *testing.T, o harnessOpts) harness {
 		t.Fatal(err)
 	}
 	r := newRouter(routerDeps{
-		Verifier:  tokens,
-		Accounts:  accounts,
-		Release:   catalogapp.NewReleaseChapters(cat, n, o.Cache, log),
-		Discovery: catalogapp.NewDiscovery(cat, o.Cache, log),
-		Library:   library,
-		Log:       log,
+		Verifier:   tokens,
+		Accounts:   accounts,
+		Release:    catalogapp.NewReleaseChapters(cat, n, o.Cache, log),
+		Discovery:  catalogapp.NewDiscovery(cat, o.Cache, log),
+		Library:    library,
+		Discussion: o.Discussion,
+		Log:        log,
 	})
 	return harness{router: r, tokens: tokens, accounts: accounts, notifier: n, catalog: cat, publisher: rec}
 }
@@ -369,27 +374,200 @@ func TestReleaseSucceedsAndNotifies(t *testing.T) {
 
 func TestWebSocketRouteRequiresAuthBeforeUpgrade(t *testing.T) {
 	h := newHarness(t, harnessOpts{})
-	upgrade := func(token string) *httptest.ResponseRecorder {
-		req := httptest.NewRequest("GET", "/ws", nil)
-		req.Header.Set("Connection", "Upgrade")
-		req.Header.Set("Upgrade", "websocket")
-		req.Header.Set("Sec-WebSocket-Version", "13")
-		req.Header.Set("Sec-WebSocket-Key", "dGhlIHNhbXBsZSBub25jZQ==")
+	// A real HTTP server supports hijacking and exposes the actual handshake.
+	httpServer := httptest.NewServer(h.router)
+	t.Cleanup(httpServer.Close)
+	url := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws"
+	dial := func(token string) (*websocket.Conn, *http.Response, error) {
+		headers := make(http.Header)
 		if token != "" {
-			req.Header.Set("Authorization", "Bearer "+token)
+			headers.Set("Authorization", "Bearer "+token)
 		}
-		rec := httptest.NewRecorder()
-		h.router.ServeHTTP(rec, req)
-		return rec
+		dialer := websocket.Dialer{HandshakeTimeout: 5 * time.Second}
+		return dialer.DialContext(t.Context(), url, headers)
 	}
 
-	if rec := upgrade(""); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("no token: status = %d, want 401", rec.Code)
+	rejected := []struct {
+		name   string
+		issuer *identityinfra.TokenService
+	}{
+		{name: "missing"},
+		{name: "wrong signing key", issuer: identityinfra.NewTokenService([]byte("wrong-key"), time.Hour)},
+		{name: "expired", issuer: identityinfra.NewTokenService([]byte("test-secret"), -time.Hour)},
 	}
-	// With a valid token the request reaches the discussion handler: the
-	// placeholder answers 501. Partner: update this to expect 101 Switching Protocols.
-	if rec := upgrade(h.token(t, false)); rec.Code != http.StatusNotImplemented {
-		t.Fatalf("valid token: status = %d, want 501 from the discussion placeholder", rec.Code)
+	for _, tc := range rejected {
+		t.Run(tc.name, func(t *testing.T) {
+			var token string
+			if tc.issuer != nil {
+				var err error
+				token, err = tc.issuer.Issue(identitydomain.Claims{UserID: "u_1", Username: "alice"})
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			conn, res, err := dial(token)
+			if conn != nil {
+				conn.Close()
+			}
+			if res != nil {
+				defer res.Body.Close()
+			}
+			if err == nil || res == nil || res.StatusCode != http.StatusUnauthorized {
+				t.Fatalf("handshake response = %v, error = %v, want 401", res, err)
+			}
+			var env struct {
+				Error struct{ Code string }
+			}
+			if err := json.NewDecoder(res.Body).Decode(&env); err != nil || env.Error.Code != "unauthorized" {
+				t.Fatalf("unauthorized envelope = %+v, error = %v", env, err)
+			}
+		})
+	}
+
+	conn, res, err := dial(h.token(t, false))
+	if err != nil {
+		if res != nil {
+			res.Body.Close()
+		}
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if res.StatusCode != http.StatusSwitchingProtocols {
+		t.Fatalf("status = %d, want 101", res.StatusCode)
+	}
+	_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"join","room":"general"}`)); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var event struct{ Type, Room, User string }
+	if err := conn.ReadJSON(&event); err != nil || event.Type != "joined" || event.Room != "general" || event.User != "alice" {
+		t.Fatalf("join event = %+v, error = %v", event, err)
+	}
+	if err := conn.ReadJSON(&event); err != nil || event.Type != "members" {
+		t.Fatalf("members event = %+v, error = %v", event, err)
+	}
+}
+
+// discussionCleanupLog pauses the handler just before its deferred cleanup.
+// The log sink lets the test observe shutdown without inspecting the hub.
+type discussionCleanupLog struct {
+	reached chan struct{}
+	resume  chan struct{}
+	once    sync.Once
+}
+
+func (l *discussionCleanupLog) Write(p []byte) (int, error) {
+	if bytes.Contains(p, []byte("discussion connection ended")) {
+		l.once.Do(func() { close(l.reached) })
+		<-l.resume
+	}
+	return len(p), nil
+}
+
+func TestWebSocketInjectedServerShutsDownWithBackend(t *testing.T) {
+	gate := &discussionCleanupLog{reached: make(chan struct{}), resume: make(chan struct{})}
+	discussionLog := slog.New(slog.NewTextHandler(gate, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	discussion := discussiontransport.NewServer(discussionLog, nil)
+	h := newHarness(t, harnessOpts{Discussion: discussion})
+	httpServer := httptest.NewServer(h.router)
+	t.Cleanup(httpServer.Close)
+	var release sync.Once
+	resume := func() { release.Do(func() { close(gate.resume) }) }
+	t.Cleanup(func() {
+		resume()
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		if err := discussion.Shutdown(ctx); err != nil {
+			t.Errorf("discussion cleanup: %v", err)
+		}
+	})
+
+	health, err := httpServer.Client().Get(httpServer.URL + "/api/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var status struct{ Status string }
+	err = json.NewDecoder(health.Body).Decode(&status)
+	health.Body.Close()
+	if err != nil || health.StatusCode != http.StatusOK || status.Status != "ok" {
+		t.Fatalf("public HTTP health = %d %+v, error = %v", health.StatusCode, status, err)
+	}
+	if rec := h.do("GET", "/api/library", "", ""); rec.Code != http.StatusUnauthorized || errorCode(t, rec) != "unauthorized" {
+		t.Fatalf("protected HTTP response = %d %s, want unauthorized", rec.Code, rec.Body)
+	}
+
+	dialer := websocket.Dialer{HandshakeTimeout: 5 * time.Second}
+	url := "ws" + strings.TrimPrefix(httpServer.URL, "http") + "/ws"
+	dial := func(headers http.Header) (*websocket.Conn, int, error) {
+		conn, res, err := dialer.DialContext(t.Context(), url, headers)
+		if res == nil {
+			return conn, 0, err
+		}
+		res.Body.Close()
+		return conn, res.StatusCode, err
+	}
+	unauthenticated, code, err := dial(nil)
+	if unauthenticated != nil {
+		unauthenticated.Close()
+	}
+	if err == nil || code != http.StatusUnauthorized {
+		t.Fatalf("unauthenticated handshake = %d, error = %v, want 401", code, err)
+	}
+	conn, code, err := dial(http.Header{"Authorization": []string{"Bearer " + h.token(t, false)}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	if code != http.StatusSwitchingProtocols {
+		t.Fatalf("authenticated handshake = %d, want 101", code)
+	}
+	_ = conn.SetWriteDeadline(time.Now().Add(5 * time.Second))
+	if err := conn.WriteMessage(websocket.TextMessage, []byte(`{"type":"join","room":"general"}`)); err != nil {
+		t.Fatal(err)
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	var event struct{ Type, Room, User string }
+	if err := conn.ReadJSON(&event); err != nil || event.Type != "joined" || event.Room != "general" || event.User != "alice" {
+		t.Fatalf("join event = %+v, error = %v", event, err)
+	}
+	if err := conn.ReadJSON(&event); err != nil || event.Type != "members" {
+		t.Fatalf("members event = %+v, error = %v", event, err)
+	}
+
+	done := make(chan struct{})
+	go func() {
+		shutdown(httpServer.Config, discussion, slog.New(slog.NewTextHandler(io.Discard, nil)))
+		close(done)
+	}()
+	select {
+	case <-gate.reached:
+	case <-done:
+		t.Fatal("backend shutdown completed before the injected server began connection cleanup")
+	case <-time.After(5 * time.Second):
+		t.Fatal("backend shutdown did not close the injected server's connection")
+	}
+	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	_, _, err = conn.ReadMessage()
+	var netErr net.Error
+	if err == nil || (errors.As(err, &netErr) && netErr.Timeout()) {
+		t.Fatalf("active WebSocket read = %v, want a closed connection", err)
+	}
+	select {
+	case <-done:
+		t.Fatal("backend shutdown returned before the admitted handler could clean up")
+	default:
+	}
+	resume()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("backend shutdown did not finish after releasing connection cleanup")
+	}
+	canceled, cancel := context.WithCancel(context.Background())
+	cancel()
+	if err := discussion.Shutdown(canceled); err != nil {
+		t.Fatalf("injected discussion server still has work after backend shutdown: %v", err)
 	}
 }
 

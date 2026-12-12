@@ -19,7 +19,7 @@ All addresses come from environment variables (see `.env.example`). Never hardco
 | `REDIS_ADDR` | `localhost:6379` | backend |
 | `CACHE_TTL` | `30s` | backend |
 | `JWT_SECRET`, `JWT_TTL` | none, `24h` | backend |
-| `BACKEND_DB_PATH` | `./var/backend.db` | backend (`users`, `user_library`) |
+| `BACKEND_DB_PATH` | `./var/backend.db` | backend (`users`, `user_library`, `discussion_messages`) |
 | `CATALOG_DB_PATH` | `./var/catalog.db` | catalog (`manga`) |
 | `SEED_PATH` | `./data/seed.json` | catalog, imported only when `manga` is empty |
 | `ADMIN_USERNAME`, `ADMIN_PASSWORD` | `admin`, none | backend; seeds the admin account at startup if no account has that username (case-insensitive) and never changes an existing one. Skipped with a warning when the password is empty or the username belongs to a non-admin account. A username or password that breaks the register rules stops the backend at startup |
@@ -147,7 +147,7 @@ Authorization: Bearer <admin jwt>
 
 ## WebSocket discussion (`GET /ws` on `HTTP_ADDR`), owner Khoi Nguyen
 
-- Gorilla WebSocket. The handshake carries `Authorization: Bearer <token>`; the shared JWT middleware rejects it with 401 before upgrading.
+- Gorilla WebSocket. The handshake carries `Authorization: Bearer <token>`; the shared JWT middleware rejects a missing, invalid or expired token with 401 before upgrading. JWT expiry is checked at the handshake. An open connection keeps the identity verified at upgrade until it disconnects.
 - Client to server:
 
 ```json
@@ -163,10 +163,25 @@ Authorization: Bearer <admin jwt>
 {"type":"left","room":"general","user":"bob"}
 {"type":"chat","room":"general","user":"alice","text":"Chapter 26 is out!","ts":1765000000}
 {"type":"error","message":"not a member of room general"}
+{"type":"history","room":"general","user":"bob","text":"Who is reading?","ts":1764990000}
+{"type":"members","room":"general","users":["alice","bob","charlie"]}
 ```
 
 - Membership is enforced server-side: a `chat` for a room the connection has not joined is rejected, and messages in room X never reach room Y.
-- Disconnected clients are unregistered and their rooms notified with `left`.
+- Membership belongs to a connection. One connection may be in up to 16 rooms at once; a `join` of a new room beyond that receives `{"type":"error","message":"room limit of 16 reached"}`. A repeat join of a held room is still confirmed. Connections using the same JWT join and leave independently. The server uses the verified username for `user` and sets `ts` on chat events in Unix seconds. The server ignores client-supplied identity and timestamps.
+- A first `join` sends `joined` to the room, including the sender. A duplicate `join` confirms membership to the sender only. A successful `leave` sends `left` to the remaining members and to the sender as an acknowledgement. Chat is echoed to the sender. A connection outside the room receives an `error` for a rejected `chat` or `leave`.
+- After the `joined` of a first `join`, the joining connection alone receives the room's last 50 chat messages as `history` events, oldest first, with their original `ts`. A duplicate `join` gets no replay.
+- Every membership change sends `members` to everyone then in the room: after a first `join` (to all members, including the joiner after its replay), and after a `leave` or disconnect (to the remaining members, following the `left`). `users` lists the room's distinct usernames, sorted; several connections of one account appear once. A connection that leaves gets no `members` for that room.
+- The server removes a disconnected client from every room and sends one `left` to the remaining members of each room. Membership changes and event enqueue are ordered together. An event queued before a client leaves may still arrive. Delivery can end early if a connection fails, its queue fills, or the backend shuts down.
+- Chat messages are stored in the backend database (`discussion_messages`) and survive a restart. Only chat is stored, not joins or leaves. The hub caches the last 50 messages of up to 1024 rooms in memory and reads the database when a room is joined that is not cached. A message is written after it is delivered; a failed write is logged and the message stays in the cache.
+- Send one JSON object per UTF-8 WebSocket text message. Room names are trimmed, case-sensitive, capped at 64 bytes and must contain no control characters. Chat text must contain a non-whitespace character and fit within 4 KiB after JSON decoding. Malformed JSON or invalid commands receive `error`. Invalid UTF-8 text closes the connection with code 1007. A message larger than 32 KiB closes it with code 1009.
+- The server sends Ping every 20 seconds and closes an unresponsive connection after the 60-second read deadline. Clients must keep reading so their WebSocket library can answer Ping with Pong. Handshake and write deadlines are 5 seconds. Each connection can queue 128 outgoing events, enough for a join's replay. If its queue fills, the server closes that connection so it cannot hold up the room.
+
+The F4 TUI joins one room at a time. General uses `general`; manga rooms use the catalog's manga IDs. Selecting a room does not join it until Enter. The TUI connects after login and keeps reading when F4 is hidden. After loss of the socket it clears the room and chat buffer, reconnects with bounded backoff for transient failures, and waits for an explicit join. A 401 at the WebSocket handshake stops reconnecting and ends the login through `deps.Expired`, like any other authenticated call. The room list requests `limit=21` from `GET /api/manga`, shows at most 20 rooms and adds "Refine search" only when a 21st match came back. The screen displays the last 100 events of the current membership and displays outgoing chat only when the server echoes it. `history` lines look like chat, with the date for messages older than today. The room header `# <room title>` confirms the client's own join, which is not listed in the chat. On joining, the chat says who else is there ("bob and charlie are here", or "No one else is here"); this line follows the replayed history and is written only once per join; later joins and leaves of others show as their own lines. The room list shows the joined room in green, and draws its selection bar only while the list has the cursor. Focus follows the task: search results move focus to the room list, a confirmed join moves it to the message box, and leaving moves it back to the list. Tab cycles search, room list, chat, message; Down from search enters the list and Up from its first room returns. All problems share one red line directly above the message box. While the socket is down it shows the connection state: "Connecting…", "Can't reach the server. Retrying." or "Lost connection to the server. Retrying.", followed by "Recent messages may not have arrived." when chat may have been lost; protocol failures keep their reason. While connected it shows problems with the user's own actions. Nothing is shown while everything is fine.
+
+The TUI sends two ordered `leave` commands when it leaves a confirmed room. K03 processes commands from each connection in order, orders membership changes and event enqueue under the hub lock, and writes application events in FIFO order. The second command returns a private `not a member of room <id>` error after the earlier events from that membership. The client consumes that reply as confirmation, then may join the destination. A `left` broadcast alone cannot confirm departure because several connections may share the same username. A timeout or unexpected response invalidates the transition and the client does not automatically join the destination. This uses the existing messages and does not change the wire format.
+
+If a socket fails after accepting chat since its last confirmed leave, the TUI warns that recent messages may not have arrived. Matching chat events from the same account cannot identify a specific send from this connection. The warning stays visible through reconnect until the next confirmed join. Chat is never replayed automatically.
 
 ## gRPC catalog (`GRPC_ADDR`)
 
@@ -228,11 +243,13 @@ func (s *UDPServer) Run(ctx context.Context) error // blocks until ctx is cancel
 func (s *UDPServer) NotifyChapterReleased(ctx context.Context, ev catalogdomain.ChapterReleased) error
 ```
 
-WebSocket discussion (`internal/discussion/transport`, placeholder `routes.go` answers 501). `cmd/backend` mounts it behind the shared JWT middleware, so an unauthenticated handshake gets 401 before the handler runs. Inside the handler, get the user with `identitytransport.ClaimsFrom(c)`:
+WebSocket discussion (`internal/discussion/transport`). `cmd/backend` mounts one discussion server behind the shared JWT middleware. Authentication is checked before upgrade and the handler gets the verified identity with `identitytransport.ClaimsFrom(c)`. The package-level registration function remains available and creates an independent hub for the router:
 
 ```go
 func RegisterRoutes(r gin.IRoutes, requireUser gin.HandlerFunc)
 ```
+
+The backend creates and retains a `Server` with `NewServer(log, store)`, where `store` is `discussioninfra.NewMessageStore(db)` after `discussioninfra.Migrate(db)` (nil keeps history in memory only, as `RegisterRoutes` does), and mounts it with `server.RegisterRoutes(r, requireUser)`. On shutdown it calls `server.Shutdown(ctx)` alongside HTTP shutdown, with the same five-second budget. The discussion server rejects new authenticated upgrades with 503 after shutdown starts, closes existing WebSockets, and waits for admitted handlers and their writers. An upgrade already in progress may finish its handshake and then be closed. Repeated shutdown calls wait for the same cleanup.
 
 Progress events (`internal/library/domain`). The library use case calls the publisher only after the change is committed; `sync` implements it over TCP. A publish error is logged and does not fail the request.
 
@@ -305,4 +322,5 @@ func (g *Guard) Go(f func()) // start every goroutine through it: a panic is log
 - Logout (F10), a TCP `auth_error` (expired token) and a 401 from an authenticated HTTP call end the login through the same path: each fires `OnLogout`, clear the session and show Login; the last two set the status "Session expired, log in again".
 - Each login has a generation (`LoginEvent.Gen`). Only the TCP sync client reports `SetSyncState(gen, state)`; reports from a replaced login are ignored.
 - Backend addresses for partner clients come from `config.Config`: `BackendUDPAddr()` (`BACKEND_HOST:<UDP_ADDR port>`) and `BackendWSURL()` (`ws://BACKEND_HOST:<HTTP_ADDR port>/ws`).
-- Registration: Khoi adds his screens in his own PR inside the block marked `// Partner screens (Khoi Nguyen): ...` in `cmd/tui/main.go`. The block lists the values a partner screen receives (`Dispatcher`, `Session`, `Shell`, `config.Config`, `*slog.Logger`, `Guard`). For K02, Van Tran also approved the single `internal/tui/notificationstui` import for Notifications. Van Tran owns the rest of `cmd/tui`.
+- Registration: Khoi adds his screens in his own PR inside the block marked `// Partner screens (Khoi Nguyen): ...` in `cmd/tui/main.go`. It includes the shared dispatcher, session, config, logger and guard. Discussion also uses the existing API client, focus callback and authenticated HTTP expiration handler. Van Tran approved the `internal/tui/notificationstui` and `internal/tui/discussionstui` imports for K02 and K04. Van Tran owns the rest of `cmd/tui`.
+- K05 can read `discussionstui.Screen.WSState()` for a thread-safe WebSocket status snapshot. A connected socket may be outside a room. The shared TCP state APIs are still dedicated to sync.

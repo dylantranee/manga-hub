@@ -82,10 +82,19 @@ go test ./...
 go test -race ./...
 ```
 
+## Live discussion
+
+After login, open **F4**. Pick a room with **↑/↓** and press **Enter** to join it. General works even if the catalog is down. To find a manga room, press **↑** from General (or **Tab**) to reach Search, type a title or author and press **Enter**; the cursor returns to the results. After joining, the cursor moves to Message: type and press **Enter** to send. **Tab** moves between Search, the room list, the chat and Message; with the chat focused, **↑/↓** scroll it. **Ctrl+L** leaves the room.
+
+On joining, the chat shows the room's last 50 messages, then who else is there ("bob is here" or "No one else is here"). After that, others joining and leaving show as their own lines. The joined room is green in the list. Chat history is stored in the backend database (`BACKEND_DB_PATH`) and survives a restart.
+
+Problems appear in red on the line above Message, for example "Can't reach the server. Retrying." while the backend is down. After a reconnect, join the room again.
+
 ## Known limitations
 
 - **No admin screen in the TUI.** Chapter releases are made with `go run ./cmd/release` (see above). A release can only raise the chapter count.
-- **WebSocket discussion is not merged yet.** `/ws` answers 501, and the TUI's F4 Discussion and F6 Status keys show "not available yet".
+- **Connection Status (F6) is pending.** F4 shows WebSocket problems only, not the full connection state.
+- **Chat history cannot be deleted** from the TUI. Delete the backend database to clear it (this also removes accounts and libraries).
 - **No logout on the server.** F10 forgets the token in the TUI only; a token stays valid until it expires (`JWT_TTL`, default 24h).
 - **No way to remove a manga from a library** or to delete an account.
 - **Chapter counts of ongoing series are approximate.** AniList has none, so they come from `data/seed-overrides.json`.

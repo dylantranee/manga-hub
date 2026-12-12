@@ -1,0 +1,178 @@
+package discussionstui
+
+import (
+	"context"
+	"errors"
+	"net/http"
+	"strconv"
+	"strings"
+
+	"github.com/gdamore/tcell/v2"
+	"github.com/rivo/tview"
+
+	"github.com/dylantranee/manga-hub/internal/tui/api"
+	"github.com/dylantranee/manga-hub/internal/tui/discussionclient"
+)
+
+const general = "general"
+
+// firstRoomRow is General's row, below the COMMUNITY heading.
+const firstRoomRow = 1
+
+// roomPageSize is how many manga rooms one search shows. The search asks for
+// one more so the screen knows when results were cut off.
+const roomPageSize = 20
+
+type roomChoice struct {
+	id    string
+	title string
+}
+
+func (s *Screen) loadCatalog(run *loginRun) {
+	if run != nil && !s.loaded {
+		s.loaded = true
+		s.search()
+	}
+}
+
+func (s *Screen) cancelCatalogSearch() {
+	s.querySeq++
+	if s.cancelSearch != nil {
+		s.cancelSearch()
+		s.cancelSearch = nil
+	}
+}
+
+func (s *Screen) search() {
+	run := s.current()
+	if run == nil {
+		return
+	}
+	s.cancelCatalogSearch()
+	ctx, cancel := context.WithCancel(run.ctx)
+	s.cancelSearch = cancel
+	seq, query := s.querySeq, strings.TrimSpace(s.query.GetText())
+	s.catalog.SetText("Searching the catalog…")
+
+	s.mu.Lock()
+	if s.closed || s.active != run {
+		s.mu.Unlock()
+		cancel()
+		return
+	}
+	s.workers.Add(1)
+	s.mu.Unlock()
+	s.deps.Guard.Go(func() {
+		defer s.workers.Done()
+		found, err := s.deps.API.SearchLimit(ctx, query, roomPageSize+1)
+		if ctx.Err() != nil {
+			return
+		}
+		s.deps.Dispatch.Dispatch(func() {
+			if s.current() != run || s.querySeq != seq {
+				return
+			}
+			s.cancelCatalogSearch()
+			s.applySearch(found, err)
+			// Results take the focus from the search box so ↑/↓ pick a room.
+			if s.query.HasFocus() {
+				s.focus(s.rooms)
+			}
+		})
+	})
+}
+
+func (s *Screen) applySearch(found []api.Manga, err error) {
+	if err != nil {
+		var apiErr *api.Error
+		if errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized && s.deps.Expired != nil {
+			s.deps.Expired()
+			return
+		}
+		s.deps.Log.Debug("discussion catalog search failed", "err", err)
+		s.renderRooms(nil)
+		s.catalog.SetText("Catalog unavailable. General is still available.")
+		return
+	}
+
+	truncated := len(found) > roomPageSize
+	if truncated {
+		found = found[:roomPageSize]
+	}
+	choices := make([]roomChoice, 0, len(found))
+	seen := map[string]bool{general: true}
+	for _, manga := range found {
+		if seen[manga.ID] || !discussionclient.ValidRoomID(manga.ID) {
+			continue
+		}
+		seen[manga.ID] = true
+		title := displayText(manga.Title)
+		if title == "" {
+			title = manga.ID
+		}
+		choices = append(choices, roomChoice{id: manga.ID, title: title})
+		s.titles[manga.ID] = title
+	}
+	s.renderRooms(choices)
+
+	parts := []string{"No manga rooms found"}
+	if len(choices) != 0 {
+		parts[0] = strconv.Itoa(len(choices)) + " manga rooms"
+	}
+	if truncated {
+		parts = append(parts, "Refine search")
+	}
+	if len(found) != len(choices) {
+		parts = append(parts, "Some IDs cannot be used")
+	}
+	s.catalog.SetText(strings.Join(parts, ". "))
+}
+
+func (s *Screen) renderRooms(manga []roomChoice) {
+	selected, _ := s.rooms.GetSelection()
+	previous := s.rows[selected].id
+	s.rooms.Clear()
+	s.rows = map[int]roomChoice{1: {id: general, title: "General"}}
+	heading := func(row int, label string) {
+		s.rooms.SetCell(row, 0, tview.NewTableCell(label).SetSelectable(false).SetTextColor(tcell.ColorYellow))
+	}
+	heading(0, "COMMUNITY")
+	heading(2, "MANGA DISCUSSIONS")
+	selected = firstRoomRow
+	for i, choice := range manga {
+		row := i + 3
+		s.rows[row] = choice
+		if choice.id == previous {
+			selected = row
+		}
+	}
+	s.paintRooms()
+	s.rooms.Select(selected, 0)
+}
+
+// paintRooms writes each room's cell and shows the joined room in green.
+// The selection bar is drawn only while the list has the cursor, so it
+// always marks where ↑/↓ act; otherwise the selected row looks like the rest.
+func (s *Screen) paintRooms() {
+	for row, choice := range s.rows {
+		color := tview.Styles.PrimaryTextColor
+		if choice.id == s.joined {
+			color = tcell.ColorGreen
+		}
+		cell := tview.NewTableCell(tview.Escape(choice.title)).SetTextColor(color)
+		if !s.listFocused {
+			cell.SetSelectedStyle(tcell.StyleDefault.Foreground(color).Background(s.rooms.GetBackgroundColor()))
+		}
+		s.rooms.SetCell(row, 0, cell)
+	}
+}
+
+func (s *Screen) title(id string) string {
+	if id == general {
+		return "General"
+	}
+	if title := s.titles[id]; title != "" {
+		return title
+	}
+	return id
+}
