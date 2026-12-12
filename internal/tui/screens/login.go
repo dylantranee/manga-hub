@@ -35,11 +35,19 @@ func NewLogin(d Deps) *Login {
 		AddFormItem(l.pass).
 		AddButton("Login", l.login).
 		AddButton("Register", l.register)
-	l.form.SetBorder(true).SetTitle(" MangaHub ")
-	l.root = tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(l.form, 9, 0, true).
-		AddItem(l.msg, 2, 0, false).
+	// One MangaHub frame holds the form, its message and its help line, as
+	// every other screen's frame holds its own.
+	// No side padding on the form, so its fields line up with the message
+	// and help line below.
+	l.form.SetBorderPadding(1, 0, 0, 0)
+	box := tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(l.form, 6, 0, true).
+		AddItem(l.msg, 1, 0, false).
 		AddItem(helpLine("Tab", "Next field", "Enter", "Press button", "Ctrl+C", "Quit"), 1, 0, false)
+	box.SetBorder(true).SetTitle(" MangaHub ")
+	l.root = tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(box, 10, 0, true).
+		AddItem(nil, 0, 1, false)
 	return l
 }
 

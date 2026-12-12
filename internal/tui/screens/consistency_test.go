@@ -397,7 +397,7 @@ func TestLoginShowsWhyTheSessionEnded(t *testing.T) {
 	login := screens.NewLogin(screens.Deps{Focus: func(tview.Primitive) {}})
 	login.ShowEnded(false)
 	text := draw(t, login.Root())
-	box, msg := -1, -1
+	box, msg, help := -1, -1, -1
 	for i, line := range strings.Split(text, "\n") {
 		if strings.Contains(line, "└") && box < 0 {
 			box = i
@@ -405,9 +405,13 @@ func TestLoginShowsWhyTheSessionEnded(t *testing.T) {
 		if strings.Contains(line, "✓ Logged out.") {
 			msg = i
 		}
+		if strings.Contains(line, "Tab Next field") {
+			help = i
+		}
 	}
-	if msg != box+1 || colorOf(t, login.Root(), "✓ Logged out.") != tcell.ColorGreen {
-		t.Fatalf("logout message not green right under the box (box ends %d, message %d); screen:\n%s", box, msg, text)
+	// Message and help line sit inside the one MangaHub frame, message first.
+	if box < 0 || msg != help-1 || help != box-1 || strings.Count(text, "┌") != 1 || colorOf(t, login.Root(), "✓ Logged out.") != tcell.ColorGreen {
+		t.Fatalf("message %d, help %d, frame ends %d; want both inside the single frame; screen:\n%s", msg, help, box, text)
 	}
 	login.ShowEnded(true)
 	if c := colorOf(t, login.Root(), "Session expired. Log in again."); c != tcell.ColorRed {
