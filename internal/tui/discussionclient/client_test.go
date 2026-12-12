@@ -178,8 +178,10 @@ func TestK03RoomChatIsolationAndLateJoin(t *testing.T) {
 		t.Fatal("general chat reached the manga room")
 	}
 	join(t, charlie, "general")
-	if s := charlie.Snapshot(); len(s.Events) != 1 || s.Events[0].Type != "joined" {
-		t.Fatalf("late join contains earlier history: %+v", s.Events)
+	// Earlier general chat arrives only as replayed history, never as live chat.
+	snap = await(t, charlie, func(s Snapshot) bool { return s.Members != nil })
+	if snap.Events[0].Type != "joined" || hasChat(snap, "Reply") || hasChat(snap, "Chào [red]世界") {
+		t.Fatalf("late join replayed earlier chat as live chat: %+v", snap.Events)
 	}
 	must(t, alice.Send("after late join"))
 	await(t, charlie, func(s Snapshot) bool { return hasChat(s, "after late join") })

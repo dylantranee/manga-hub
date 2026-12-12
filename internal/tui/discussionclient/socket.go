@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/url"
@@ -75,22 +76,24 @@ func (c *Client) Run(ctx context.Context, startWorker func(func())) {
 			break
 		}
 
-		message := "Could not connect to discussion"
+		// Network failures get a plain message; protocol failures keep their
+		// reason because they point at a bug rather than at the network.
+		message := "Can't reach the server."
 		if err == nil {
 			up := time.Now()
 			err = c.runSocket(ctx, conn, startWorker)
 			if time.Since(up) >= c.timing.stable {
 				backoff = c.timing.minBackoff
 			}
-			message = "Discussion connection closed"
+			message = "Lost connection to the server."
+			if err != nil && !networkFailure(err) {
+				message = "Discussion connection closed: " + err.Error()
+			}
 		} else if errors.Is(err, websocket.ErrBadHandshake) && status != 0 {
 			message = fmt.Sprintf("WebSocket handshake failed (HTTP %d)", status)
 		}
 		if ctx.Err() != nil {
 			break
-		}
-		if err != nil && !errors.Is(err, websocket.ErrBadHandshake) {
-			message += ": " + err.Error()
 		}
 		c.setConnection(Disconnected, message, true, nil)
 		timer := time.NewTimer(backoff)
@@ -102,6 +105,15 @@ func (c *Client) Run(ctx context.Context, startWorker func(func())) {
 		backoff = min(backoff*2, c.timing.maxBackoff)
 	}
 	c.setConnection(Inactive, "", false, nil)
+}
+
+// networkFailure reports whether err came from the connection itself rather
+// than from this client rejecting what the server sent.
+func networkFailure(err error) bool {
+	var closeErr *websocket.CloseError
+	var netErr net.Error
+	return errors.As(err, &closeErr) || errors.As(err, &netErr) || errors.Is(err, net.ErrClosed) ||
+		errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF)
 }
 
 // dial closes the raw connection on logout even if the peer is still
@@ -279,13 +291,13 @@ func (c *Client) applyResponse(msg response, pending *transition) (bool, error) 
 		s.DeliveryUncertain = false
 		c.appendLocked(Event{Type: "joined", Room: msg.Room, User: msg.User})
 		confirmed, changed = true, true
+	case s.Membership == Joined && msg.Room == s.Room && msg.Type == "members":
+		c.members = slices.Clone(*msg.Users)
+		changed = true
 	case s.Membership == Joined && msg.Room == s.Room:
 		ev := Event{Type: msg.Type, Room: msg.Room, User: msg.User, Text: msg.Text}
 		if msg.Unix != nil {
 			ev.Unix = *msg.Unix
-		}
-		if msg.Users != nil {
-			ev.Users = slices.Clone(*msg.Users)
 		}
 		c.appendLocked(ev)
 		changed = true

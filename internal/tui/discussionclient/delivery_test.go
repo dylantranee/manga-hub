@@ -1,7 +1,6 @@
 package discussionclient
 
 import (
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -79,7 +78,7 @@ func TestConfirmedLeaveClearsChatRiskBeforeLaterSocketLoss(t *testing.T) {
 	await(t, c, func(s Snapshot) bool { return s.State.Membership == NoRoom })
 	must(t, p.conn.Close())
 	snap := await(t, c, func(s Snapshot) bool { return s.State.Connection == Disconnected })
-	if snap.State.DeliveryUncertain || !strings.Contains(snap.State.Err, "connection closed") {
+	if snap.State.DeliveryUncertain || snap.State.Err != "Lost connection to the server." {
 		t.Fatalf("confirmed leave followed by socket loss: %+v", snap.State)
 	}
 }

@@ -55,23 +55,23 @@ type State struct {
 	DeliveryUncertain bool
 }
 
-// Event is a server event for the current room: joined, left, chat, history
-// (a message sent before this client joined) or members (the other usernames
-// in the room when this client joined). Unix is used for chat and history,
-// Users only for members.
+// Event is a server event for the current room: joined, left, chat or
+// history (a message sent before this client joined). Unix is used for chat
+// and history.
 type Event struct {
-	Type  string
-	Room  string
-	User  string
-	Text  string
-	Unix  int64
-	Users []string
+	Type string
+	Room string
+	User string
+	Text string
+	Unix int64
 }
 
-// Snapshot contains the current state and an independent copy of its events.
+// Snapshot contains the current state and independent copies of its events
+// and of the room's latest member list (nil until the server sends one).
 type Snapshot struct {
-	State  State
-	Events []Event
+	State   State
+	Events  []Event
+	Members []string
 }
 
 var (
@@ -80,8 +80,18 @@ var (
 	ErrNotOnline = errors.New("WebSocket is not connected")
 	ErrNotJoined = errors.New("join a room before sending or leaving")
 	ErrRoom      = errors.New("room ID must be valid UTF-8, at most 64 bytes, with no surrounding whitespace or control characters")
-	ErrChat      = errors.New("message must contain text and fit in 4096 UTF-8 bytes")
+	// ErrChat matches every chat validation error with errors.Is. The
+	// specific errors read as sentences because the screen shows them as is.
+	ErrChat              = errors.New("invalid message")
+	ErrEmptyChat   error = chatError("Type a message first.")
+	ErrLongChat    error = chatError("Message is too long.")
+	ErrInvalidChat error = chatError("Message contains invalid text.")
 )
+
+type chatError string
+
+func (e chatError) Error() string      { return string(e) }
+func (chatError) Is(target error) bool { return target == ErrChat }
 
 type commandKind uint8
 
@@ -113,6 +123,7 @@ type Client struct {
 	mu       sync.Mutex
 	state    State
 	events   []Event
+	members  []string
 	commands chan command
 	// An echo identifies an account, so it cannot clear this flag for one
 	// socket. The private leave barrier does prove K03 processed prior writes.
@@ -144,11 +155,7 @@ func (c *Client) State() State {
 func (c *Client) Snapshot() Snapshot {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	events := slices.Clone(c.events)
-	for i := range events {
-		events[i].Users = slices.Clone(events[i].Users)
-	}
-	return Snapshot{State: c.state, Events: events}
+	return Snapshot{State: c.state, Events: slices.Clone(c.events), Members: slices.Clone(c.members)}
 }
 
 // Join queues an initial join or an ordered switch from a confirmed room.
@@ -166,8 +173,13 @@ func (c *Client) Leave() error {
 
 // Send queues text for the confirmed room. Success means it was queued.
 func (c *Client) Send(text string) error {
-	if !validChat(text) {
-		return ErrChat
+	switch {
+	case strings.TrimSpace(text) == "":
+		return ErrEmptyChat
+	case len(text) > MaxChatBytes:
+		return ErrLongChat
+	case !utf8.ValidString(text):
+		return ErrInvalidChat
 	}
 	return c.admit(sendChat, "", text)
 }
@@ -221,7 +233,7 @@ func (c *Client) admitLocked(kind commandKind, target, text string) (bool, error
 	}
 	s.Target, s.Err = target, ""
 	s.RoomGen++
-	c.events = nil
+	c.events, c.members = nil, nil
 	return true, nil
 }
 
@@ -246,7 +258,7 @@ func (c *Client) setConnection(status Connection, err string, retry bool, comman
 		SocketGen: gen, RoomGen: c.state.RoomGen + 1,
 		DeliveryUncertain: status != Inactive && uncertain,
 	}
-	c.events = nil
+	c.events, c.members = nil, nil
 	c.commands = commands
 	c.chatSinceBarrier = false
 	c.mu.Unlock()
