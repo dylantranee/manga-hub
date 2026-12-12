@@ -36,7 +36,7 @@ func NewLogin(d Deps) *Login {
 	l.root = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(l.form, 9, 0, true).
 		AddItem(l.msg, 2, 0, false).
-		AddItem(tview.NewTextView().SetText("Tab moves between fields and buttons; Enter presses a button."), 1, 0, false)
+		AddItem(helpLine("Tab", "Next field", "Enter", "Press button"), 1, 0, false)
 	return l
 }
 
@@ -88,7 +88,7 @@ func (l *Login) register() {
 			return
 		}
 		l.deps.Log.Info("registered", "user_id", u.ID)
-		showInfo(l.msg, "Account "+u.Username+" created; press Login.")
+		showSuccess(l.msg, "Account "+u.Username+" created. Press Login.")
 	})
 }
 

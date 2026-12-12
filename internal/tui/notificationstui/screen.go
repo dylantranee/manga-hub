@@ -218,15 +218,16 @@ func (s *Screen) renderState() {
 	case notificationclient.Unsubscribed:
 		text = "Not subscribed."
 	case notificationclient.Subscribing:
-		text = "Subscribing... waiting for UDP acknowledgement."
+		text = "Subscribing… waiting for UDP acknowledgement."
 	case notificationclient.Subscribed:
-		text = "Subscription acknowledged."
+		// Green with a check, like other confirmed changes in the TUI.
+		text = "[green]✓ Subscription acknowledged.[-]"
 	case notificationclient.Unsubscribing:
-		text = "Unsubscribing... waiting for UDP acknowledgement."
+		text = "Unsubscribing… waiting for UDP acknowledgement."
 	default:
 		text = "UDP inactive."
 		if s.session.LoggedIn() {
-			text = "Preparing UDP session..."
+			text = "Preparing UDP session…"
 		}
 	}
 	s.status.SetText(text)

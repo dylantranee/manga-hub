@@ -258,7 +258,7 @@ func TestF5SubscriptionFeedbackAndAlertsWhileHidden(t *testing.T) {
 	ui.expectText(t, "Not subscribed.")
 	ui.key(tcell.KeyRune, 's')
 	from := expectRequest(t, peer, "subscribe", token)
-	ui.expectText(t, "Subscribing... waiting for UDP acknowledgement.")
+	ui.expectText(t, "Subscribing… waiting for UDP acknowledgement.")
 	send(t, peer, from, `{"type":"subscribed"}`)
 	ui.expectText(t, "Subscription acknowledged.")
 
@@ -274,7 +274,7 @@ func TestF5SubscriptionFeedbackAndAlertsWhileHidden(t *testing.T) {
 	if to := expectRequest(t, peer, "unsubscribe", token); to.AddrPort() != from.AddrPort() {
 		t.Fatal("unsubscribe used a different source address")
 	}
-	ui.expectText(t, "Unsubscribing... waiting for UDP acknowledgement.")
+	ui.expectText(t, "Unsubscribing… waiting for UDP acknowledgement.")
 	send(t, peer, from, `{"type":"unsubscribed"}`)
 	ui.expectText(t, "Not subscribed.")
 }

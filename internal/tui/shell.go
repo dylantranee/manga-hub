@@ -125,7 +125,7 @@ func (s *Shell) HandleKey(ev *tcell.EventKey) *tcell.EventKey {
 			continue
 		}
 		if s.Allowed != nil && !s.Allowed() {
-			s.SetStatus("Log in first")
+			s.SetStatus("Log in first.")
 			return nil
 		}
 		if sc.Action != nil {
@@ -133,7 +133,7 @@ func (s *Shell) HandleKey(ev *tcell.EventKey) *tcell.EventKey {
 			return nil
 		}
 		if err := s.Show(sc.Screen); errors.Is(err, ErrUnknownScreen) {
-			s.SetStatus(sc.Label + ": not available yet")
+			s.SetStatus(sc.Label + ": not available yet.")
 		}
 		return nil
 	}

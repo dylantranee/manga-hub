@@ -2,6 +2,7 @@ package screens_test
 
 import (
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -238,5 +239,38 @@ func TestBrowserMarksMangaAlreadyInTheLibrary(t *testing.T) {
 	ui.next(t)
 	if !strings.Contains(rowOf("Berserk"), "✓") || strings.Contains(rowOf("One Piece"), "✓") {
 		t.Fatalf("marks after returning:\n%s\n%s", rowOf("Berserk"), rowOf("One Piece"))
+	}
+}
+
+func TestLoginHelpLineAndGreenRegisterSuccess(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusCreated)
+		_, _ = io.WriteString(w, `{"user":{"id":"u_1","username":"alice"}}`)
+	}))
+	t.Cleanup(srv.Close)
+	ui := make(uiQueue, 1)
+	var focused tview.Primitive
+	login := screens.NewLogin(screens.Deps{
+		API: api.New(srv.URL, tui.NewSession(), 5*time.Second), Dispatch: ui, Guard: &tui.Guard{},
+		Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+		Focus: func(p tview.Primitive) { focused = p },
+	})
+	login.OnShow()
+	if c := colorOf(t, login.Root(), "Tab"); c != tcell.ColorYellow || !strings.Contains(draw(t, login.Root()), "Tab Next field   Enter Press button") {
+		t.Fatalf("help line not in the yellow-key style; screen:\n%s", draw(t, login.Root()))
+	}
+	focused.Focus(func(p tview.Primitive) { focused = p })
+	typeText(focused, "alice")
+	press(focused, tcell.KeyTab)
+	typeText(focused, "secret123")
+	press(focused, tcell.KeyTab) // Login button
+	press(focused, tcell.KeyTab) // Register button
+	press(focused, tcell.KeyEnter)
+	ui.next(t)
+	if text := draw(t, login.Root()); !strings.Contains(text, "✓ Account alice created. Press Login.") {
+		t.Fatalf("register success not drawn; screen:\n%s", text)
+	}
+	if c := colorOf(t, login.Root(), "✓ Account"); c != tcell.ColorGreen {
+		t.Fatalf("register success color = %v, want green", c)
 	}
 }
