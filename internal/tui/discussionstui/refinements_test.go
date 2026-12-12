@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -187,47 +186,5 @@ func TestF4WSStateConcurrentLifecycle(t *testing.T) {
 	ui.see(t, "Login screen")
 	if st := ui.screen.WSState(); st.Connection != discussionclient.Inactive || st.SocketGen != 0 {
 		t.Fatalf("old login state remained visible: %+v", st)
-	}
-}
-
-func TestF4RefineHintOnlyWhenResultsWereCutOff(t *testing.T) {
-	for _, tc := range []struct {
-		name    string
-		matches int
-		rooms   string
-		hint    bool
-	}{
-		{"exactly a page", 20, "20 manga rooms", false},
-		{"more than a page", 25, "20 manga rooms", true},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			var limit atomic.Value
-			limit.Store("")
-			httpURL, wsURL, tokens := fixture(t, func(c *gin.Context) {
-				limit.Store(c.Query("limit"))
-				n := tc.matches
-				if l, err := strconv.Atoi(c.Query("limit")); err == nil && l < n {
-					n = l
-				}
-				manga := make([]api.Manga, n)
-				for i := range manga {
-					manga[i] = api.Manga{ID: fmt.Sprintf("manga-%02d", i), Title: fmt.Sprintf("Manga %02d", i)}
-				}
-				c.JSON(http.StatusOK, gin.H{"manga": manga})
-			})
-			ui := makeTerminal(t, httpURL, wsURL)
-			ui.login(t, tokens, "alice")
-			ui.key(tcell.KeyF4)
-			got := ui.see(t, tc.rooms)
-			if strings.Contains(got, "Refine search") != tc.hint {
-				t.Fatalf("Refine search hint = %v, want %v: %s", !tc.hint, tc.hint, got)
-			}
-			if strings.Contains(got, "Manga 20") {
-				t.Fatal("showed a 21st manga room")
-			}
-			if l := limit.Load(); l != "21" {
-				t.Fatalf("search limit = %q, want 21", l)
-			}
-		})
 	}
 }

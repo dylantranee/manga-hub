@@ -267,8 +267,8 @@ func TestF5SubscriptionFeedbackAndAlertsWhileHidden(t *testing.T) {
 	send(t, peer, from, `{"type":"new_chapter","manga_id":"one-piece","title":"One Piece","chapter":1101}`)
 	ui.key(tcell.KeyF5, 0)
 	got := ui.expectRow(t, "One Piece", 1101)
-	if !regexp.MustCompile(`New chapters.*Title +Chapter +Received`).MatchString(got) {
-		t.Fatal("history is not a titled table with Title, Chapter and Received columns")
+	if !regexp.MustCompile(`Title +Chapter +Received`).MatchString(got) || strings.Contains(got, "New chapters") {
+		t.Fatal("history is not a single-frame table with Title, Chapter and Received columns")
 	}
 	ui.key(tcell.KeyRune, 'u')
 	if to := expectRequest(t, peer, "unsubscribe", token); to.AddrPort() != from.AddrPort() {

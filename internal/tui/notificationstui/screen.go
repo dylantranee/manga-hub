@@ -67,7 +67,8 @@ func New(dispatch tui.Dispatcher, session *tui.Session, addr string, log *slog.L
 		status:   tview.NewTextView().SetDynamicColors(true),
 		table:    tview.NewTable().SetFixed(1, 0),
 	}
-	s.table.SetBorder(true).SetTitle(" New chapters ")
+	// No box of its own inside the Notifications frame; the yellow column
+	// headers mark the table, as on the Library screen.
 	help := tview.NewTextView().SetDynamicColors(true).
 		SetText("[yellow]S[-] Subscribe   [yellow]U[-] Unsubscribe   [yellow]↑/↓[-] Move")
 	s.root = tview.NewFlex().SetDirection(tview.FlexRow).

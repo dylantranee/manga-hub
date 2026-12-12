@@ -13,7 +13,6 @@ import (
 	"io"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 )
@@ -123,11 +122,6 @@ type Manga struct {
 // backend's default limit.
 func (c *Client) Search(ctx context.Context, query string) ([]Manga, error) {
 	return c.search(ctx, url.Values{"q": {query}})
-}
-
-// SearchLimit is Search with an explicit result limit (1..50 per CONTRACTS.md).
-func (c *Client) SearchLimit(ctx context.Context, query string, limit int) ([]Manga, error) {
-	return c.search(ctx, url.Values{"q": {query}, "limit": {strconv.Itoa(limit)}})
 }
 
 func (c *Client) search(ctx context.Context, params url.Values) ([]Manga, error) {
