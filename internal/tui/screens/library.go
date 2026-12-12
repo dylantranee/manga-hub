@@ -38,6 +38,11 @@ type Library struct {
 func NewLibrary(d Deps) *Library {
 	l := &Library{deps: d, msg: message()}
 	l.table = tview.NewTable().SetSelectable(true, false).SetFixed(1, 0)
+	// The selection bar shows only while the table has the cursor, so it
+	// never competes with the edit form.
+	l.table.SetFocusFunc(func() { l.table.SetSelectedStyle(tcell.StyleDefault) })
+	l.table.SetBlurFunc(func() { l.table.SetSelectedStyle(unfocusedSelection(l.table)) })
+	l.table.SetSelectedStyle(unfocusedSelection(l.table))
 	l.table.SetSelectedFunc(func(row, _ int) { l.edit(row) })
 	l.table.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
 		if ev.Key() == tcell.KeyRune && ev.Rune() == 'r' {
@@ -81,7 +86,7 @@ func (l *Library) OnShow() {
 func (l *Library) reload() {
 	l.seq++
 	seq := l.seq
-	showInfo(l.msg, "Loading...")
+	showInfo(l.msg, "Loading…")
 	async(l.deps, func(ctx context.Context) ([]api.Entry, error) {
 		return l.deps.API.Library(ctx)
 	}, func(entries []api.Entry, err error) {
@@ -199,12 +204,12 @@ func (l *Library) save() {
 	}
 	chapter, err := strconv.Atoi(l.chapter.GetText())
 	if err != nil {
-		l.msg.SetText("[red]Chapter must be a whole number[-]")
+		l.msg.SetText("[red]Chapter must be a whole number.[-]")
 		return
 	}
 	_, status := l.status.GetCurrentOption()
 	id, epoch := l.selected, l.epoch
-	showInfo(l.msg, "Saving...")
+	showInfo(l.msg, "Saving…")
 	async(l.deps, func(ctx context.Context) (api.Entry, error) {
 		return l.deps.API.UpdateProgress(ctx, id, chapter, status)
 	}, func(e api.Entry, err error) {

@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 
+	"github.com/gdamore/tcell/v2"
 	"github.com/rivo/tview"
 
 	"github.com/dylantranee/manga-hub/internal/tui"
@@ -60,7 +61,7 @@ func errorText(err error) string {
 	case errors.As(err, &apiErr):
 		return apiErr.Message
 	case errors.Is(err, api.ErrUnavailable):
-		return "Backend unreachable or not responding; try again"
+		return "Can't reach the server. Try again."
 	default:
 		return err.Error()
 	}
@@ -91,4 +92,10 @@ func helpLine(pairs ...string) *tview.TextView {
 
 func message() *tview.TextView {
 	return tview.NewTextView().SetDynamicColors(true)
+}
+
+// unfocusedSelection draws a table's selected row like any other row; set it
+// on blur, and tcell.StyleDefault (reversed bar) on focus.
+func unfocusedSelection(t *tview.Table) tcell.Style {
+	return tcell.StyleDefault.Foreground(tview.Styles.PrimaryTextColor).Background(t.GetBackgroundColor())
 }

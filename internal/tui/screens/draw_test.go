@@ -81,3 +81,34 @@ func colorOf(t *testing.T, p tview.Primitive, s string) tcell.Color {
 	fg, _, _ := cells[utf8.RuneCountInString(text.String()[:idx])].Style.Decompose()
 	return fg
 }
+
+// backgroundOf renders p on a 120x40 simulated terminal and returns the
+// background colour of the first cell of the first occurrence of s.
+func backgroundOf(t *testing.T, p tview.Primitive, s string) tcell.Color {
+	t.Helper()
+	screen := tcell.NewSimulationScreen("UTF-8")
+	if err := screen.Init(); err != nil {
+		t.Fatal(err)
+	}
+	defer screen.Fini()
+	screen.SetSize(120, 40)
+	p.SetRect(0, 0, 120, 40)
+	p.Draw(screen)
+	screen.Show()
+
+	cells, _, _ := screen.GetContents()
+	var text strings.Builder
+	for _, c := range cells {
+		if len(c.Runes) > 0 {
+			text.WriteRune(c.Runes[0])
+		} else {
+			text.WriteByte(' ')
+		}
+	}
+	idx := strings.Index(text.String(), s)
+	if idx < 0 {
+		t.Fatalf("%q not drawn", s)
+	}
+	_, bg, _ := cells[utf8.RuneCountInString(text.String()[:idx])].Style.Decompose()
+	return bg
+}

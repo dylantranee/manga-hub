@@ -38,7 +38,8 @@ func NewBrowser(d Deps, details *Details) *Browser {
 			}
 		}
 	})
-	b.results = tview.NewList().ShowSecondaryText(false).SetHighlightFullLine(true)
+	// The highlight shows only while the list has the cursor.
+	b.results = tview.NewList().ShowSecondaryText(false).SetHighlightFullLine(true).SetSelectedFocusOnly(true)
 	b.results.SetSelectedFunc(func(i int, _, _ string, _ rune) { b.open(i) })
 	b.results.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
 		if ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyEscape ||
@@ -66,7 +67,7 @@ func (b *Browser) search() {
 	q := b.query.GetText()
 	b.seq++
 	seq := b.seq
-	showInfo(b.msg, "Searching...")
+	showInfo(b.msg, "Searching…")
 	async(b.deps, func(ctx context.Context) ([]api.Manga, error) {
 		return b.deps.API.Search(ctx, q)
 	}, func(found []api.Manga, err error) {
@@ -83,10 +84,10 @@ func (b *Browser) search() {
 			b.results.AddItem(tview.Escape(fmt.Sprintf("%s (%s)", m.Title, m.Author)), "", 0, nil)
 		}
 		if len(found) == 0 {
-			showInfo(b.msg, "No results")
+			showInfo(b.msg, "No results.")
 			return
 		}
-		showInfo(b.msg, fmt.Sprintf("%d results; Down to select, Enter for details", len(found)))
+		showInfo(b.msg, fmt.Sprintf("%d results. Enter for details.", len(found)))
 		b.deps.Focus(b.results)
 	})
 }

@@ -65,7 +65,7 @@ func (v *Details) OnShow() {
 		v.body.SetText("Pick a manga in the Browser first.")
 		return
 	}
-	v.body.SetText("Loading...")
+	v.body.SetText("Loading…")
 	v.seq++
 	seq, id := v.seq, v.id
 	type result struct {
@@ -109,7 +109,7 @@ func (v *Details) add() {
 		return
 	}
 	id := v.id
-	showInfo(v.msg, "Adding...")
+	showInfo(v.msg, "Adding…")
 	async(v.deps, func(ctx context.Context) (api.Entry, error) {
 		return v.deps.API.AddToLibrary(ctx, id, "")
 	}, func(e api.Entry, err error) {

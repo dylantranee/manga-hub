@@ -54,7 +54,7 @@ func (l *Login) login() {
 	}
 	l.busy = true
 	username, password := l.user.GetText(), l.pass.GetText()
-	showInfo(l.msg, "Logging in...")
+	showInfo(l.msg, "Logging in…")
 	async(l.deps, func(ctx context.Context) (api.Session, error) {
 		return l.deps.API.Login(ctx, username, password)
 	}, func(s api.Session, err error) {
@@ -78,7 +78,7 @@ func (l *Login) register() {
 	}
 	l.busy = true
 	username, password := l.user.GetText(), l.pass.GetText()
-	showInfo(l.msg, "Creating account...")
+	showInfo(l.msg, "Creating account…")
 	async(l.deps, func(ctx context.Context) (api.User, error) {
 		return l.deps.API.Register(ctx, username, password)
 	}, func(u api.User, err error) {
