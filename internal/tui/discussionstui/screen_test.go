@@ -796,7 +796,7 @@ func (ui *terminal) foreground(t *testing.T, text string) tcell.Color {
 	return color
 }
 
-func TestF4StatusIsYellowWhileRetryingAndRedWhenStopped(t *testing.T) {
+func TestF4ConnectionStatusIsRed(t *testing.T) {
 	httpURL, _, tokens := fixture(t, func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"manga": []api.Manga{}})
 	})
@@ -804,8 +804,8 @@ func TestF4StatusIsYellowWhileRetryingAndRedWhenStopped(t *testing.T) {
 	retrying.login(t, tokens, "alice")
 	retrying.key(tcell.KeyF4)
 	retrying.see(t, "Can't reach the server. Retrying.")
-	if c := retrying.foreground(t, "Can't reach the server"); c != tcell.ColorYellow {
-		t.Fatalf("retrying status color = %v, want yellow", c)
+	if c := retrying.foreground(t, "Can't reach the server"); c != tcell.ColorRed {
+		t.Fatalf("retrying status color = %v, want red", c)
 	}
 
 	// An address that is not ws:// or wss:// is never retried.
