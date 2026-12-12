@@ -168,6 +168,9 @@ func TestLibraryIsBoxedLikeTheOtherScreens(t *testing.T) {
 	if strings.Contains(text, " Entries ") || strings.Contains(lines[1], "┌") {
 		t.Errorf("table has a second frame inside My Library; screen:\n%s", text)
 	}
+	if strings.Contains(text, "Reload") {
+		t.Error("help line still offers Reload")
+	}
 	for _, line := range lines {
 		if strings.Contains(line, "Enter Edit selected") && !strings.HasPrefix(line, "│") {
 			t.Errorf("help line is outside the box: %q", line)

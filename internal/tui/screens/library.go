@@ -43,13 +43,6 @@ func NewLibrary(d Deps) *Library {
 	// The white selection bar stays on the row while its edit form is open,
 	// so it always shows which entry is being edited.
 	l.table.SetSelectedFunc(func(row, _ int) { l.edit(row) })
-	l.table.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
-		if ev.Key() == tcell.KeyRune && ev.Rune() == 'r' {
-			l.reload()
-			return nil
-		}
-		return ev
-	})
 	// No box of its own: the outer "My Library" frame and the yellow column
 	// headers already mark the table, and a second frame would sit right
 	// against the first.
@@ -71,7 +64,7 @@ func NewLibrary(d Deps) *Library {
 		AddItem(l.table, 0, 1, true).
 		AddItem(l.form, 3, 0, false).
 		AddItem(l.msg, 1, 0, false).
-		AddItem(helpLine("Enter", "Edit selected", "r", "Reload", "Esc", "Back to list"), 1, 0, false)
+		AddItem(helpLine("Enter", "Edit selected", "Esc", "Back to list"), 1, 0, false)
 	l.root.SetBorder(true).SetTitle(" My Library ")
 	l.showForm(false)
 	return l
