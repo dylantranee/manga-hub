@@ -1,12 +1,10 @@
 package screens_test
 
 import (
-	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -361,44 +359,5 @@ func TestLibrarySyncLineUsesTheTitleAndEmptyMessageLeavesNoGap(t *testing.T) {
 	text := draw(t, lib.Root())
 	if !strings.Contains(text, "Synced from another session: One Piece, chapter 6, reading.") {
 		t.Fatalf("sync line not drawn with the title; screen:\n%s", text)
-	}
-}
-
-func TestBrowserSaysWhenResultsWereCutOff(t *testing.T) {
-	for _, tc := range []struct {
-		matches int
-		hint    bool
-	}{{20, false}, {25, true}} {
-		t.Run(fmt.Sprint(tc.matches), func(t *testing.T) {
-			var limit atomic.Value
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				if r.URL.Path == "/api/library" {
-					_, _ = io.WriteString(w, `{"entries":[]}`)
-					return
-				}
-				limit.Store(r.URL.Query().Get("limit"))
-				n := tc.matches
-				if l, err := strconv.Atoi(r.URL.Query().Get("limit")); err == nil && l < n {
-					n = l
-				}
-				var items []string
-				for i := range n {
-					items = append(items, fmt.Sprintf(`{"id":"m%02d","title":"Manga %02d","author":"A"}`, i, i))
-				}
-				_, _ = io.WriteString(w, `{"manga":[`+strings.Join(items, ",")+`]}`)
-			}))
-			t.Cleanup(srv.Close)
-			b, _ := searchBrowser(t, srv.URL)
-			text := draw(t, b.Root())
-			if strings.Contains(text, "Showing the first 20. Refine your search.") != tc.hint {
-				t.Fatalf("cut-off hint shown = %v, want %v; screen:\n%s", !tc.hint, tc.hint, text)
-			}
-			if strings.Contains(text, "Manga 20") {
-				t.Fatal("showed a 21st result")
-			}
-			if l := limit.Load(); l != "21" {
-				t.Fatalf("search limit = %v, want 21", l)
-			}
-		})
 	}
 }

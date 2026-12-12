@@ -66,9 +66,6 @@ func NewBrowser(d Deps, details *Details) *Browser {
 	return b
 }
 
-// browserPage is how many results one search shows.
-const browserPage = 20
-
 // authorWidth fits the longest seeded author ("Muneyuki Kaneshiro");
 // ownedWidth fits the "In library" header.
 const (
@@ -175,8 +172,7 @@ func (b *Browser) run(focusResults bool) {
 		owned map[string]bool
 	}
 	async(b.deps, func(ctx context.Context) (result, error) {
-		// One more than a page tells whether the results were cut off.
-		found, err := b.deps.API.SearchLimit(ctx, q, browserPage+1)
+		found, err := b.deps.API.Search(ctx, q)
 		if err != nil {
 			return result{}, err
 		}
@@ -192,21 +188,13 @@ func (b *Browser) run(focusResults bool) {
 			return
 		}
 		found := r.found
-		truncated := len(found) > browserPage
-		if truncated {
-			found = found[:browserPage]
-		}
 		b.manga, b.owned = found, r.owned
 		b.render(false)
-		switch {
-		case len(found) == 0:
+		if len(found) == 0 {
 			showInfo(b.msg, "No results.")
 			return
-		case truncated:
-			showInfo(b.msg, fmt.Sprintf("Showing the first %d. Refine your search.", browserPage))
-		default:
-			b.msg.SetText("")
 		}
+		b.msg.SetText("")
 		if focusResults {
 			b.deps.Focus(b.results)
 		}
