@@ -306,9 +306,9 @@ func (s *Screen) renderHistory() {
 		// stays hidden so the sentence appears once.
 		s.status.SetText("")
 		s.root.ResizeItem(s.status, 0, 0)
-		s.table.SetCell(2, 0, tview.NewTableCell(s.statusText).SetSelectable(false))
+		s.table.SetCell(1, 0, tview.NewTableCell(s.statusText).SetSelectable(false))
 		if s.lastStatus == notificationclient.Subscribed {
-			s.table.SetCell(3, 0, tview.NewTableCell("No new chapters yet.").SetSelectable(false))
+			s.table.SetCell(2, 0, tview.NewTableCell("No new chapters yet.").SetSelectable(false))
 		}
 		// tview loops forever moving the selection when no row is
 		// selectable, so an empty table is not selectable at all.

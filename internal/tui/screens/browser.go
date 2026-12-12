@@ -24,6 +24,8 @@ type Browser struct {
 	owned   map[string]bool // manga IDs already in the user's library
 	seq     int             // ignores replies to searches superseded by a newer one
 	loaded  bool            // the first visit after login has shown the opening list
+	// searched is true once a search came back, so an empty table means no matches.
+	searched bool
 }
 
 // NewBrowser builds the Browser screen; selecting a result opens details.
@@ -99,6 +101,11 @@ func (b *Browser) render(keepSelection bool) {
 		b.results.SetCell(i+1, 1, tview.NewTableCell(tview.Escape(fmt.Sprintf("  %-*s", authorWidth, m.Author))))
 		b.results.SetCell(i+1, 2, tview.NewTableCell(fmt.Sprintf("  %-*s", ownedWidth, mark)))
 	}
+	// "No results." sits in the table, under the headers, once a search
+	// has come back empty.
+	if b.searched && len(b.manga) == 0 {
+		b.results.SetCell(1, 0, tview.NewTableCell("No results.").SetSelectable(false))
+	}
 	b.results.SetSelectable(len(b.manga) > 0, false)
 	if len(b.manga) > 0 {
 		b.results.Select(min(max(row, 1), len(b.manga)), 0)
@@ -152,7 +159,7 @@ func (b *Browser) loadOwned(ctx context.Context) (map[string]bool, error) {
 func (b *Browser) Reset() {
 	b.seq++
 	b.loaded = false
-	b.manga, b.owned = nil, nil
+	b.manga, b.owned, b.searched = nil, nil, false
 	b.query.SetText("")
 	b.render(false)
 	b.msg.SetText("")
@@ -188,12 +195,8 @@ func (b *Browser) run(focusResults bool) {
 			return
 		}
 		found := r.found
-		b.manga, b.owned = found, r.owned
+		b.manga, b.owned, b.searched = found, r.owned, true
 		b.render(false)
-		if len(found) == 0 {
-			showInfo(b.msg, "No results.")
-			return
-		}
 		b.msg.SetText("")
 		if focusResults {
 			b.deps.Focus(b.results)

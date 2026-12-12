@@ -365,3 +365,27 @@ func TestLibrarySyncLineUsesTheTitleAndEmptyMessageLeavesNoGap(t *testing.T) {
 		t.Fatalf("message row not placed directly above the help line:\n%s\n%s", withMsg[tableBottom-1], withMsg[tableBottom])
 	}
 }
+
+func TestBrowserNoResultsSitsInTheResultsTable(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/library" {
+			_, _ = io.WriteString(w, `{"entries":[]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"manga":[]}`)
+	}))
+	t.Cleanup(srv.Close)
+	b, _ := searchBrowser(t, srv.URL)
+	header, empty := -1, -1
+	for i, line := range strings.Split(draw(t, b.Root()), "\n") {
+		if header < 0 && strings.Contains(line, "Title") && strings.Contains(line, "Author") {
+			header = i
+		}
+		if empty < 0 && strings.Contains(line, "No results.") {
+			empty = i
+		}
+	}
+	if header < 0 || empty != header+1 {
+		t.Fatalf("header at row %d, \"No results.\" at row %d; want it directly under the headers", header, empty)
+	}
+}

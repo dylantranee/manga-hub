@@ -287,7 +287,7 @@ func TestF5SubscriptionFeedbackAndAlertsWhileHidden(t *testing.T) {
 	ui.expectText(t, "Not subscribed. Press S to subscribe.")
 	// With nothing received, the status sits under the headers, not by the
 	// help line.
-	if header, status, help := ui.lineOf(t, "Received"), ui.lineOf(t, "Not subscribed"), ui.lineOf(t, "S Subscribe"); status != header+2 || help-status < 2 {
+	if header, status, help := ui.lineOf(t, "Received"), ui.lineOf(t, "Not subscribed"), ui.lineOf(t, "S Subscribe"); status != header+1 || help-status < 2 {
 		t.Fatalf("header row %d, status row %d, help row %d", header, status, help)
 	}
 	ui.key(tcell.KeyRune, 's')
