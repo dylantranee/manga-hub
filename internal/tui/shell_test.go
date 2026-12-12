@@ -138,7 +138,7 @@ func TestShortcutKeysNavigateOnlyWhenAllowed(t *testing.T) {
 	}
 }
 
-func TestFooterListsShortcutsOnlyAfterLogin(t *testing.T) {
+func TestFooterShowsOnlyAfterLogin(t *testing.T) {
 	allowed := false
 	sh := tui.NewShell([]tui.Shortcut{
 		{Key: tcell.KeyF2, Label: "Browser", Screen: "browser"},
@@ -169,8 +169,8 @@ func TestFooterListsShortcutsOnlyAfterLogin(t *testing.T) {
 	if err := sh.Show("login"); err != nil {
 		t.Fatal(err)
 	}
-	if got := footer(); !strings.Contains(got, "Ctrl+C Quit") || strings.Contains(got, "F2") || strings.Contains(got, "Logout") {
-		t.Fatalf("login footer = %q, want only Ctrl+C Quit", got)
+	if got := footer(); strings.Contains(got, "Ctrl+C") || strings.Contains(got, "F2") || strings.Contains(got, "Logout") {
+		t.Fatalf("login footer = %q, want no footer (Login's help line names Ctrl+C)", got)
 	}
 	allowed = true
 	if err := sh.Show("browser"); err != nil {
@@ -184,6 +184,6 @@ func TestFooterListsShortcutsOnlyAfterLogin(t *testing.T) {
 		t.Fatal(err)
 	}
 	if got := footer(); strings.Contains(got, "F2") {
-		t.Fatalf("footer after logout = %q, want only Ctrl+C Quit", got)
+		t.Fatalf("footer after logout = %q, want no footer", got)
 	}
 }

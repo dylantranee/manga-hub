@@ -37,7 +37,7 @@ func NewLogin(d Deps) *Login {
 	l.root = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(l.form, 9, 0, true).
 		AddItem(l.msg, 2, 0, false).
-		AddItem(helpLine("Tab", "Next field", "Enter", "Press button"), 1, 0, false)
+		AddItem(helpLine("Tab", "Next field", "Enter", "Press button", "Ctrl+C", "Quit"), 1, 0, false)
 	return l
 }
 

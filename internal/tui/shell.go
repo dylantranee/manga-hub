@@ -69,25 +69,30 @@ func NewShell(shortcuts []Shortcut, focus func(tview.Primitive)) *Shell {
 		focus:     focus,
 	}
 	s.footer = tview.NewTextView().SetDynamicColors(true)
-	s.renderFooter()
 	s.root = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(s.pages, 0, 1, true).
 		AddItem(s.status, 1, 0, false).
 		AddItem(s.footer, 1, 0, false)
+	s.renderFooter()
 	return s
 }
 
-// renderFooter lists the shortcuts that work now: only Ctrl+C until
-// Allowed reports true (before login), then every shortcut.
+// renderFooter lists the shortcuts once Allowed reports true (after login).
+// Before that none of them work, so the footer takes no row; the Login
+// screen's own help line names Ctrl+C.
 func (s *Shell) renderFooter() {
+	if s.Allowed != nil && !s.Allowed() {
+		s.footer.SetText("")
+		s.root.ResizeItem(s.footer, 0, 0)
+		return
+	}
 	var help []string
-	if s.Allowed == nil || s.Allowed() {
-		for _, sc := range s.shortcuts {
-			help = append(help, fmt.Sprintf("[yellow]%s[-] %s", tcell.KeyNames[sc.Key], sc.Label))
-		}
+	for _, sc := range s.shortcuts {
+		help = append(help, fmt.Sprintf("[yellow]%s[-] %s", tcell.KeyNames[sc.Key], sc.Label))
 	}
 	help = append(help, "[yellow]Ctrl+C[-] Quit")
 	s.footer.SetText(strings.Join(help, "  "))
+	s.root.ResizeItem(s.footer, 1, 0)
 }
 
 // Root is the shell's primitive; set it as the application root.

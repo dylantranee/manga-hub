@@ -260,7 +260,7 @@ func TestLoginHelpLineAndGreenRegisterSuccess(t *testing.T) {
 	if text := draw(t, login.Root()); !strings.Contains(text, " MangaHub ") || strings.Contains(text, "log in or register") {
 		t.Fatalf("login box not titled MangaHub; screen:\n%s", text)
 	}
-	if c := colorOf(t, login.Root(), "Tab"); c != tcell.ColorYellow || !strings.Contains(draw(t, login.Root()), "Tab Next field   Enter Press button") {
+	if c := colorOf(t, login.Root(), "Tab"); c != tcell.ColorYellow || !strings.Contains(draw(t, login.Root()), "Tab Next field   Enter Press button   Ctrl+C Quit") {
 		t.Fatalf("help line not in the yellow-key style; screen:\n%s", draw(t, login.Root()))
 	}
 	focused.Focus(func(p tview.Primitive) { focused = p })
