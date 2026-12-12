@@ -31,7 +31,7 @@ func TestF4GeneralRemainsVisibleWhileMangaScrolls(t *testing.T) {
 	ui.login(t, tokens, "alice")
 	ui.key(tcell.KeyF4)
 	ui.connected(t)
-	ui.see(t, "20 manga rooms")
+	ui.see(t, "Manga 00")
 	ui.see(t, "General")
 	ui.key(tcell.KeyEnd)
 	scrolled := ui.see(t, "Manga 19")

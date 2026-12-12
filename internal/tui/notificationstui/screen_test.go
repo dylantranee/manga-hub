@@ -260,7 +260,9 @@ func TestF5SubscriptionFeedbackAndAlertsWhileHidden(t *testing.T) {
 	from := expectRequest(t, peer, "subscribe", token)
 	ui.expectText(t, "Subscribing… waiting for UDP acknowledgement.")
 	send(t, peer, from, `{"type":"subscribed"}`)
-	ui.expectText(t, "Subscription acknowledged.")
+	if got := ui.expectText(t, "Subscription acknowledged."); !strings.Contains(got, "No new chapters yet.") {
+		t.Fatalf("subscribed with no alerts but no empty-table line: %s", got)
+	}
 
 	ui.key(tcell.KeyF2, 0)
 	ui.expectText(t, "Manga Browser")
@@ -452,7 +454,10 @@ func TestF5MultipleTerminalsReceiveOnlyWhileSubscribed(t *testing.T) {
 	}
 	a.expectRow(t, "One Piece", 1101)
 	b.expectRow(t, "One Piece", 1101)
-	c.expectText(t, "No new-chapter notifications yet.")
+	// C never subscribed: only the status line speaks, the table is empty.
+	if got := c.expectText(t, "Not subscribed. Press S to subscribe."); strings.Contains(got, "One Piece") || strings.Contains(got, "No new chapters yet.") {
+		t.Fatalf("unsubscribed terminal shows a row or the empty-table line: %s", got)
+	}
 
 	a.key(tcell.KeyRune, 'u')
 	a.expectText(t, "✓ Unsubscribed.")

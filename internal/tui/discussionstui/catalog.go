@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"strconv"
 	"strings"
 
 	"github.com/gdamore/tcell/v2"
@@ -107,14 +106,15 @@ func (s *Screen) applySearch(found []api.Manga, err error) {
 	}
 	s.renderRooms(choices)
 
-	parts := []string{"No manga rooms found"}
-	if len(choices) != 0 {
-		parts[0] = strconv.Itoa(len(choices)) + " manga rooms"
+	// The line stays empty when rooms were found; it only reports problems.
+	var parts []string
+	if len(choices) == 0 {
+		parts = append(parts, "No manga rooms found.")
 	}
 	if len(found) != len(choices) {
-		parts = append(parts, "Some IDs cannot be used")
+		parts = append(parts, "Some IDs cannot be used.")
 	}
-	s.catalog.SetText(strings.Join(parts, ". "))
+	s.catalog.SetText(strings.Join(parts, " "))
 }
 
 func (s *Screen) renderRooms(manga []roomChoice) {
@@ -136,6 +136,9 @@ func (s *Screen) renderRooms(manga []roomChoice) {
 		}
 	}
 	s.paintRooms()
+	// tview keeps following the last row once it was visible, which would
+	// open a fresh list scrolled to the bottom; start new rooms at the top.
+	s.rooms.ScrollToBeginning()
 	s.rooms.Select(selected, 0)
 }
 

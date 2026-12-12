@@ -656,7 +656,7 @@ func TestF4KeyboardFlowPresenceLinesAndJoinedRoom(t *testing.T) {
 	ui.login(t, tokens, "alice")
 	ui.key(tcell.KeyF4)
 	ui.connected(t)
-	ui.see(t, "1 manga rooms")
+	ui.see(t, "One Piece")
 	if got := ui.see(t, "Enter Join/Send   Tab Next box   ↑/↓ Move/Scroll   Ctrl+L Leave"); strings.Contains(got, "PgUp") {
 		t.Fatal("help still lists PgUp/PgDn")
 	}
@@ -681,7 +681,10 @@ func TestF4KeyboardFlowPresenceLinesAndJoinedRoom(t *testing.T) {
 	ui.typeText("piece")
 	ui.see(t, "Search: piece")
 	ui.key(tcell.KeyEnter)
-	ui.see(t, "1 manga rooms")
+	until(t, "search finished", func() bool {
+		ui.do(t, func() {})
+		return !strings.Contains(ui.visible(), "Searching the catalog")
+	})
 	ui.key(tcell.KeyDown)
 	ui.key(tcell.KeyEnter)
 	ui.see(t, "# One Piece")
@@ -873,7 +876,7 @@ func TestF4SelectionBarOnlyWhileListHasCursor(t *testing.T) {
 	ui.login(t, tokens, "alice")
 	ui.key(tcell.KeyF4)
 	ui.connected(t)
-	ui.see(t, "1 manga rooms")
+	ui.see(t, "One Piece")
 	plain := ui.background(t, "One Piece")
 	if ui.background(t, "General") == plain {
 		t.Fatal("selected General has no bar while the list has the cursor")

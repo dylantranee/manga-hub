@@ -227,7 +227,11 @@ func (s *Screen) renderState() {
 	case s.lastStatus == notificationclient.Unsubscribing || s.lastStatus == notificationclient.Subscribed:
 		s.unsubscribed = true
 	}
+	wasSubscribed := s.lastStatus == notificationclient.Subscribed
 	s.lastStatus = state.Status
+	if wasSubscribed != (state.Status == notificationclient.Subscribed) {
+		s.renderHistory()
+	}
 	var text string
 	switch state.Status {
 	case notificationclient.Unsubscribed:
@@ -295,7 +299,11 @@ func (s *Screen) renderHistory() {
 		s.table.SetCell(0, c, historyCell(c, col.header).SetTextColor(tcell.ColorYellow).SetSelectable(false))
 	}
 	if len(s.history) == 0 {
-		s.table.SetCell(1, 0, tview.NewTableCell("No new-chapter notifications yet.").SetSelectable(false))
+		// Before subscribing the status line already says what to do, so
+		// the empty table only says so once a subscription is confirmed.
+		if s.lastStatus == notificationclient.Subscribed {
+			s.table.SetCell(1, 0, tview.NewTableCell("No new chapters yet.").SetSelectable(false))
+		}
 		// tview loops forever moving the selection when no row is
 		// selectable, so an empty table is not selectable at all.
 		s.table.SetSelectable(false, false)
