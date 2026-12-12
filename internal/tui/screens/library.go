@@ -32,14 +32,17 @@ type Library struct {
 	selected string // manga ID in the editor
 	seq      int
 	epoch    int // bumped by Reset; replies from before it are dropped
-	// editing is the manga ID shown in the edit form, "" while it is closed.
-	editing string
+	// chosen is the manga ID of the row being edited or last saved, drawn in
+	// green; "" when nothing is chosen.
+	chosen string
 }
 
 // NewLibrary builds the Library screen.
 func NewLibrary(d Deps) *Library {
 	l := &Library{deps: d, msg: message()}
-	l.table = tview.NewTable().SetSelectable(true, false).SetFixed(1, 0)
+	// ↑ on the first row wraps to the last and ↓ on the last to the first,
+	// as in the Browser's result list.
+	l.table = tview.NewTable().SetSelectable(true, false).SetFixed(1, 0).SetWrapSelection(true, false)
 	// The selection bar shows only while the table has the cursor, so it
 	// never competes with the edit form.
 	l.table.SetFocusFunc(func() { l.table.SetSelectedStyle(tcell.StyleDefault) })
@@ -88,9 +91,14 @@ func (l *Library) showForm(show bool) {
 	l.root.ResizeItem(l.form, height, 0)
 }
 
-// closeForm hides the form and returns to the list.
+// closeForm hides the form and returns to the list. Cancelling un-chooses
+// the row; a save keeps it green.
 func (l *Library) closeForm() {
-	l.editing = ""
+	l.chosen = ""
+	l.leaveForm()
+}
+
+func (l *Library) leaveForm() {
 	l.render()
 	l.showForm(false)
 	l.deps.Focus(l.table)
@@ -133,7 +141,7 @@ func (l *Library) reload() {
 func (l *Library) Reset() {
 	l.seq++
 	l.epoch++
-	l.selected, l.editing = "", ""
+	l.selected, l.chosen = "", ""
 	l.model.Set(nil)
 	l.render()
 	l.msg.SetText("")
@@ -194,9 +202,9 @@ func (l *Library) render() {
 			strconv.Itoa(e.CurrentChapter), strconv.Itoa(e.TotalChapters), strconv.Itoa(e.Version)}
 		for c, v := range values {
 			cell := libraryCell(c, v)
-			if e.MangaID == l.editing {
-				// The row in the edit form is green, as the joined room is
-				// on the Discussion screen.
+			if e.MangaID == l.chosen {
+				// The chosen row is green, as the joined room is on the
+				// Discussion screen.
 				cell.SetTextColor(tcell.ColorGreen).
 					SetSelectedStyle(tcell.StyleDefault.Foreground(tcell.ColorGreen).Background(l.table.GetBackgroundColor()))
 			}
@@ -223,7 +231,7 @@ func (l *Library) edit(row int) {
 	l.status.SetCurrentOption(max(slices.Index(statuses, e.Status), 0))
 	l.form.SetTitle(" Edit progress: " + tview.Escape(e.Title) + " ")
 	l.form.SetFocus(0)
-	l.editing = e.MangaID
+	l.chosen = e.MangaID
 	l.render()
 	l.showForm(true)
 	l.deps.Focus(l.form)
@@ -255,6 +263,6 @@ func (l *Library) save() {
 		l.model.Upsert(e)
 		l.render()
 		showInfo(l.msg, fmt.Sprintf("Saved: chapter %d, %s (version %d)", e.CurrentChapter, e.Status, e.Version))
-		l.closeForm()
+		l.leaveForm()
 	})
 }

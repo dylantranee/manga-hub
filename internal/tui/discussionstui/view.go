@@ -14,7 +14,8 @@ import (
 
 func (s *Screen) build() {
 	// Keep General and both category labels visible while manga rows scroll.
-	s.rooms = tview.NewTable().SetFixed(3, 0).SetSelectable(true, false)
+	// ↑ on the first room wraps to the last and ↓ on the last to the first.
+	s.rooms = tview.NewTable().SetFixed(3, 0).SetSelectable(true, false).SetWrapSelection(true, false)
 	s.rooms.SetFocusFunc(func() { s.listFocused = true; s.paintRooms() })
 	s.rooms.SetBlurFunc(func() { s.listFocused = false; s.paintRooms() })
 	s.rooms.SetSelectedFunc(func(row, _ int) {

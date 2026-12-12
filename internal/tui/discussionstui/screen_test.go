@@ -661,12 +661,20 @@ func TestF4KeyboardFlowPresenceLinesAndJoinedRoom(t *testing.T) {
 		t.Fatal("help still lists PgUp/PgDn")
 	}
 
-	// Arrows stay inside a box: Up on General keeps the list.
+	// Arrows stay inside a box and wrap: Up on General selects the last
+	// room, Down from there returns to General.
 	ui.key(tcell.KeyUp)
 	ui.typeText("zz")
 	if strings.Contains(ui.visible(), "Search: zz") {
 		t.Fatal("Up on the first room moved to the search box")
 	}
+	until(t, "selection wrapped to One Piece", func() bool {
+		return ui.background(t, "One Piece") != ui.background(t, "MANGA")
+	})
+	ui.key(tcell.KeyDown)
+	until(t, "selection wrapped back to General", func() bool {
+		return ui.background(t, "General") != ui.background(t, "MANGA")
+	})
 	// Shift+Tab reaches Search; Enter there hands focus back to the
 	// results, so Down then Enter joins the first manga room.
 	ui.key(tcell.KeyBacktab)

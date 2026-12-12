@@ -45,7 +45,7 @@ func TestLibraryEditFormShowsOnlyWhileEditing(t *testing.T) {
 		t.Fatalf("edit form still shown after Esc; screen:\n%s", text)
 	}
 	if colorOf(t, lib.Root(), "One Piece") == tcell.ColorGreen {
-		t.Fatal("row still green after the form closed")
+		t.Fatal("row still green after cancelling")
 	}
 }
 
@@ -180,5 +180,55 @@ func TestLibraryIsBoxedLikeTheOtherScreens(t *testing.T) {
 		if strings.Contains(line, "Enter Edit selected") && !strings.HasPrefix(line, "│") {
 			t.Errorf("help line is outside the box: %q", line)
 		}
+	}
+}
+
+func TestLibrarySavedRowStaysGreenAndSelectionWraps(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodGet {
+			_, _ = io.WriteString(w, `{"entries":[
+				{"manga_id":"one-piece","title":"One Piece","status":"reading","current_chapter":5,"total_chapters":1200,"version":1},
+				{"manga_id":"berserk","title":"Berserk","status":"reading","current_chapter":1,"total_chapters":380,"version":1}]}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"entry":{"manga_id":"one-piece","title":"One Piece","status":"reading","current_chapter":6,"total_chapters":1200,"version":2}}`)
+	}))
+	t.Cleanup(srv.Close)
+	ui := make(uiQueue, 1)
+	var focused tview.Primitive
+	lib := screens.NewLibrary(screens.Deps{
+		API:      api.New(srv.URL, tui.NewSession(), 5*time.Second),
+		Dispatch: ui,
+		Focus:    func(p tview.Primitive) { focused = p },
+		Guard:    &tui.Guard{},
+	})
+	lib.OnShow()
+	ui.next(t)
+	table := focused
+	table.Focus(func(tview.Primitive) {})
+	draw(t, lib.Root())
+
+	// Up on the first row wraps to the last.
+	press(table, tcell.KeyUp)
+	if bg := backgroundOf(t, lib.Root(), "Berserk"); bg == backgroundOf(t, lib.Root(), "Title") {
+		t.Fatal("Up on the first row did not wrap to the last")
+	}
+	press(table, tcell.KeyDown)
+
+	// Edit One Piece and save: the row stays green afterwards.
+	press(table, tcell.KeyEnter)
+	form := focused
+	var item tview.Primitive
+	form.Focus(func(p tview.Primitive) { item = p; p.Focus(func(tview.Primitive) {}) })
+	press(item, tcell.KeyTab) // chapter -> status
+	press(item, tcell.KeyTab) // status -> Save
+	form.Focus(func(p tview.Primitive) { item = p; p.Focus(func(tview.Primitive) {}) })
+	press(item, tcell.KeyEnter)
+	ui.next(t)
+	if text := draw(t, lib.Root()); !strings.Contains(text, "Saved: chapter 6") || strings.Contains(text, "Edit progress") {
+		t.Fatalf("save did not finish and close the form; screen:\n%s", text)
+	}
+	if c := colorOf(t, lib.Root(), "One Piece"); c != tcell.ColorGreen {
+		t.Fatalf("saved row color = %v, want green", c)
 	}
 }
