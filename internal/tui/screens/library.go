@@ -35,6 +35,8 @@ type Library struct {
 	// chosen is the manga ID of the row being edited or last saved, drawn in
 	// green; "" when nothing is chosen.
 	chosen string
+	// tableFocused is true while the table has the cursor.
+	tableFocused bool
 }
 
 // NewLibrary builds the Library screen.
@@ -45,8 +47,16 @@ func NewLibrary(d Deps) *Library {
 	l.table = tview.NewTable().SetSelectable(true, false).SetFixed(1, 0).SetWrapSelection(true, false)
 	// The selection bar shows only while the table has the cursor, so it
 	// never competes with the edit form.
-	l.table.SetFocusFunc(func() { l.table.SetSelectedStyle(tcell.StyleDefault) })
-	l.table.SetBlurFunc(func() { l.table.SetSelectedStyle(unfocusedSelection(l.table)) })
+	l.table.SetFocusFunc(func() {
+		l.tableFocused = true
+		l.table.SetSelectedStyle(tcell.StyleDefault)
+		l.render()
+	})
+	l.table.SetBlurFunc(func() {
+		l.tableFocused = false
+		l.table.SetSelectedStyle(unfocusedSelection(l.table))
+		l.render()
+	})
 	l.table.SetSelectedStyle(unfocusedSelection(l.table))
 	l.table.SetSelectedFunc(func(row, _ int) { l.edit(row) })
 	l.table.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
@@ -204,9 +214,14 @@ func (l *Library) render() {
 			cell := libraryCell(c, v)
 			if e.MangaID == l.chosen {
 				// The chosen row is green, as the joined room is on the
-				// Discussion screen.
-				cell.SetTextColor(tcell.ColorGreen).
-					SetSelectedStyle(tcell.StyleDefault.Foreground(tcell.ColorGreen).Background(l.table.GetBackgroundColor()))
+				// Discussion screen: green text, or a green bar with dark
+				// text while the table has the cursor on it.
+				cell.SetTextColor(tcell.ColorGreen)
+				if l.tableFocused {
+					cell.SetSelectedStyle(tcell.StyleDefault.Foreground(l.table.GetBackgroundColor()).Background(tcell.ColorGreen))
+				} else {
+					cell.SetSelectedStyle(tcell.StyleDefault.Foreground(tcell.ColorGreen).Background(l.table.GetBackgroundColor()))
+				}
 			}
 			l.table.SetCell(i+1, c, cell)
 		}

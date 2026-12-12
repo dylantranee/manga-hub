@@ -228,7 +228,14 @@ func TestLibrarySavedRowStaysGreenAndSelectionWraps(t *testing.T) {
 	if text := draw(t, lib.Root()); !strings.Contains(text, "Saved: chapter 6") || strings.Contains(text, "Edit progress") {
 		t.Fatalf("save did not finish and close the form; screen:\n%s", text)
 	}
+	// Back in the list with the saved row selected: a green bar.
+	table.Focus(func(tview.Primitive) {})
+	if bg := backgroundOf(t, lib.Root(), "One Piece"); bg != tcell.ColorGreen {
+		t.Fatalf("selected saved row background = %v, want a green bar", bg)
+	}
+	// With the cursor elsewhere it is green text.
+	table.Blur()
 	if c := colorOf(t, lib.Root(), "One Piece"); c != tcell.ColorGreen {
-		t.Fatalf("saved row color = %v, want green", c)
+		t.Fatalf("saved row color without the cursor = %v, want green", c)
 	}
 }
