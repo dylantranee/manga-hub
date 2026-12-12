@@ -102,7 +102,7 @@ func displayState(gen uint64, loggedIn bool, state sources) display {
 	}
 	d.rows = [3]row{tcp, udp, ws}
 	d.feedback = [4]feedback{
-		{text: state.tcp.Err, color: tcell.ColorRed},
+		{text: tcpFeedback(state.tcp), color: tcell.ColorRed},
 		{text: udpError, color: udpErrorColor},
 		{text: state.ws.Err, color: tcell.ColorRed},
 	}
@@ -110,6 +110,16 @@ func displayState(gen uint64, loggedIn bool, state sources) display {
 		d.feedback[3] = feedback{text: "Recent messages may not have arrived.", color: tcell.ColorYellow}
 	}
 	return d
+}
+
+func tcpFeedback(state syncclient.State) string {
+	// syncclient prefixes established-stream errors with "read:". Match the
+	// Go socket operation, keeping scanner, dial and authentication reasons.
+	if state.Status == syncclient.Disconnected && (state.Err == "read: EOF" ||
+		state.Err == "connection closed" || strings.HasPrefix(state.Err, "read: read tcp ")) {
+		return "Lost connection to the server."
+	}
+	return state.Err
 }
 
 func roomName(id string) string {
@@ -220,9 +230,10 @@ func (s *Screen) layout(width, height int) {
 		}
 	}
 	note := "UDP subscription does not guarantee server availability.\nStatus updates automatically."
-	noteHeight := min(len(tview.WordWrap(note, width)), max(0, height-4))
+	feedbackHeight := min(len(messages), max(0, height-4))
+	noteHeight := min(len(tview.WordWrap(note, width)), max(0, height-4-feedbackHeight))
 	s.notes.SetText(note)
 	s.root.ResizeItem(s.notes, noteHeight, 0)
 	s.feedback.SetText(strings.Join(messages, "\n"))
-	s.root.ResizeItem(s.feedback, min(len(messages), max(0, height-4-noteHeight)), 0)
+	s.root.ResizeItem(s.feedback, feedbackHeight, 0)
 }
