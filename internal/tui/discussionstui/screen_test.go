@@ -657,6 +657,17 @@ func TestF4KeyboardFlowPresenceLinesAndJoinedRoom(t *testing.T) {
 	ui.key(tcell.KeyF4)
 	ui.connected(t)
 	ui.see(t, "One Piece")
+	if strings.Contains(ui.visible(), "Message:") {
+		t.Fatal("message box shown before joining a room")
+	}
+	// Tab from the chat skips the hidden message box and wraps to Search.
+	ui.key(tcell.KeyTab) // rooms -> chat
+	ui.key(tcell.KeyTab) // chat -> (message hidden) -> search
+	ui.typeText("q")
+	ui.see(t, "Search: q")
+	ui.key(tcell.KeyBackspace2)
+	ui.key(tcell.KeyTab) // search -> rooms
+	ui.see(t, "Search: ")
 	if search, community := ui.rowOf(t, "Search:"), ui.rowOf(t, "COMMUNITY"); community != search+2 {
 		t.Fatalf("Search at row %d, COMMUNITY at row %d, want one blank row between", search, community)
 	}
@@ -695,7 +706,7 @@ func TestF4KeyboardFlowPresenceLinesAndJoinedRoom(t *testing.T) {
 		t.Fatal("joined room is not the one shown in green")
 	}
 
-	// The confirmed join put focus in the message box.
+	// The confirmed join showed the message box and put focus in it.
 	ui.typeText("typed after join")
 	ui.see(t, "Message: typed after join")
 	ui.key(tcell.KeyEnter)
@@ -780,8 +791,13 @@ func TestF4ConnectionProblemShowsOnceAboveMessage(t *testing.T) {
 	if strings.Contains(got, "WS: ") {
 		t.Fatalf("status still uses the WS label: %s", got)
 	}
-	if status, message := down.rowOf(t, "Can't reach the server"), down.rowOf(t, "Message:"); status < 0 || status != message-1 {
-		t.Fatalf("status at row %d, Message at row %d, want the status directly above Message", status, message)
+	// Not in a room, so the message box is hidden and the status is the
+	// chat panel's last line, just above its bottom border and the help line.
+	if strings.Contains(got, "Message:") {
+		t.Fatal("message box shown before joining a room")
+	}
+	if status, help := down.rowOf(t, "Can't reach the server"), down.rowOf(t, "Enter Join/Send"); status < 0 || status != help-2 {
+		t.Fatalf("status at row %d, help at row %d, want the status as the chat panel's last line", status, help)
 	}
 }
 

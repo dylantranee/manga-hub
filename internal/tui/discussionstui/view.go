@@ -52,6 +52,7 @@ func (s *Screen) build() {
 		}
 	})
 	right := tview.NewFlex().SetDirection(tview.FlexRow)
+	s.chat = right
 	right.SetBorder(true).SetTitle(" Chat ")
 	right.AddItem(s.room, 1, 0, false).
 		AddItem(s.history, 0, 1, true).
@@ -84,6 +85,13 @@ func (s *Screen) render(snap discussionclient.Snapshot) {
 	}
 	s.room.SetText(displayText(room))
 	s.draft.SetDisabled(st.Membership != discussionclient.Joined)
+	// The message box exists only while a room is joined; before that the
+	// header says to choose a room.
+	draftHeight := 0
+	if st.Membership == discussionclient.Joined {
+		draftHeight = 1
+	}
+	s.chat.ResizeItem(s.draft, draftHeight, 0)
 
 	joined := ""
 	if st.Membership == discussionclient.Joined {
