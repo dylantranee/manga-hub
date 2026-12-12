@@ -48,6 +48,10 @@ type Screen struct {
 	// Unsubscribed.") apart from never having subscribed. UI goroutine only.
 	lastStatus   notificationclient.Status
 	unsubscribed bool
+	// statusText is the current status sentence (with color tags). While
+	// the history is empty it is drawn under the table headers; otherwise
+	// on the status line below the rows.
+	statusText string
 }
 
 // received is a chapter alert with the local time it reached the screen.
@@ -216,7 +220,8 @@ func (s *Screen) renderState() {
 	s.syncGeneration()
 	state := s.UDPState()
 	if state.Err != "" {
-		s.status.SetText("[red]" + tview.Escape(state.Err) + "[-]")
+		s.statusText = "[red]" + tview.Escape(state.Err) + "[-]"
+		s.renderHistory()
 		return
 	}
 	// A redraw can skip the brief Unsubscribing state, so leaving Subscribed
@@ -227,11 +232,7 @@ func (s *Screen) renderState() {
 	case s.lastStatus == notificationclient.Unsubscribing || s.lastStatus == notificationclient.Subscribed:
 		s.unsubscribed = true
 	}
-	wasSubscribed := s.lastStatus == notificationclient.Subscribed
 	s.lastStatus = state.Status
-	if wasSubscribed != (state.Status == notificationclient.Subscribed) {
-		s.renderHistory()
-	}
 	var text string
 	switch state.Status {
 	case notificationclient.Unsubscribed:
@@ -252,7 +253,8 @@ func (s *Screen) renderState() {
 			text = "Preparing UDP session…"
 		}
 	}
-	s.status.SetText(text)
+	s.statusText = text
+	s.renderHistory()
 }
 
 func (s *Screen) addEvent(ev notificationclient.Event) {
@@ -299,10 +301,14 @@ func (s *Screen) renderHistory() {
 		s.table.SetCell(0, c, historyCell(c, col.header).SetTextColor(tcell.ColorYellow).SetSelectable(false))
 	}
 	if len(s.history) == 0 {
-		// Before subscribing the status line already says what to do, so
-		// the empty table only says so once a subscription is confirmed.
+		// An empty list shows the status under its headers, then, once
+		// subscribed, that nothing has arrived yet. The status line below
+		// stays hidden so the sentence appears once.
+		s.status.SetText("")
+		s.root.ResizeItem(s.status, 0, 0)
+		s.table.SetCell(2, 0, tview.NewTableCell(s.statusText).SetSelectable(false))
 		if s.lastStatus == notificationclient.Subscribed {
-			s.table.SetCell(1, 0, tview.NewTableCell("No new chapters yet.").SetSelectable(false))
+			s.table.SetCell(3, 0, tview.NewTableCell("No new chapters yet.").SetSelectable(false))
 		}
 		// tview loops forever moving the selection when no row is
 		// selectable, so an empty table is not selectable at all.
@@ -324,4 +330,6 @@ func (s *Screen) renderHistory() {
 	}
 	s.table.SetSelectable(true, false)
 	s.table.Select(min(max(row, 1), len(s.history)), 0)
+	s.status.SetText(s.statusText)
+	s.root.ResizeItem(s.status, 1, 0)
 }

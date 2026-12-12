@@ -169,6 +169,35 @@ func (ui *terminal) expectText(t *testing.T, want string) string {
 	}
 }
 
+// lineOf returns the screen row where text first appears, or -1.
+func (ui *terminal) lineOf(t *testing.T, text string) int {
+	t.Helper()
+	found := make(chan int, 1)
+	ui.updates.Dispatcher.Dispatch(func() {
+		cells, width, _ := ui.sim.GetContents()
+		for y := 0; (y+1)*width <= len(cells); y++ {
+			var line strings.Builder
+			for _, cell := range cells[y*width : (y+1)*width] {
+				if len(cell.Runes) > 0 {
+					line.WriteRune(cell.Runes[0])
+				}
+			}
+			if strings.Contains(line.String(), text) {
+				found <- y
+				return
+			}
+		}
+		found <- -1
+	})
+	select {
+	case y := <-found:
+		return y
+	case <-time.After(wait):
+		t.Fatal("TUI did not redraw")
+		return -1
+	}
+}
+
 // rowPattern matches a history row: title, chapter and an HH:MM:SS receive time.
 func rowPattern(title string, chapter int) *regexp.Regexp {
 	return regexp.MustCompile(regexp.QuoteMeta(title) + ` +` + strconv.Itoa(chapter) + ` +\d\d:\d\d:\d\d`)
@@ -256,6 +285,11 @@ func TestF5SubscriptionFeedbackAndAlertsWhileHidden(t *testing.T) {
 	token := ui.login(t, "alice")
 	ui.key(tcell.KeyF5, 0)
 	ui.expectText(t, "Not subscribed. Press S to subscribe.")
+	// With nothing received, the status sits under the headers, not by the
+	// help line.
+	if header, status, help := ui.lineOf(t, "Received"), ui.lineOf(t, "Not subscribed"), ui.lineOf(t, "S Subscribe"); status != header+2 || help-status < 2 {
+		t.Fatalf("header row %d, status row %d, help row %d", header, status, help)
+	}
 	ui.key(tcell.KeyRune, 's')
 	from := expectRequest(t, peer, "subscribe", token)
 	ui.expectText(t, "Subscribing… waiting for UDP acknowledgement.")
@@ -269,6 +303,13 @@ func TestF5SubscriptionFeedbackAndAlertsWhileHidden(t *testing.T) {
 	send(t, peer, from, `{"type":"new_chapter","manga_id":"one-piece","title":"One Piece","chapter":1101}`)
 	ui.key(tcell.KeyF5, 0)
 	got := ui.expectRow(t, "One Piece", 1101)
+	// With rows, the status moves to its line just above the help line.
+	if status, help := ui.lineOf(t, "Subscription acknowledged"), ui.lineOf(t, "S Subscribe"); status != help-1 {
+		t.Fatalf("status row %d, help row %d", status, help)
+	}
+	if strings.Contains(got, "[green]") {
+		t.Fatal("color tags drawn as text")
+	}
 	if !regexp.MustCompile(`Title +Chapter +Received`).MatchString(got) || strings.Contains(got, "New chapters") {
 		t.Fatal("history is not a single-frame table with Title, Chapter and Received columns")
 	}

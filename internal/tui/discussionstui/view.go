@@ -58,7 +58,7 @@ func (s *Screen) build() {
 		AddItem(s.feedback, 1, 0, false).
 		AddItem(s.draft, 1, 0, false)
 
-	panels := tview.NewFlex().AddItem(collapsingLine{left, s.catalog}, 0, 1, true).AddItem(right, 0, 2, false)
+	panels := tview.NewFlex().AddItem(left, 0, 1, true).AddItem(right, 0, 2, false)
 	help := tview.NewTextView().SetDynamicColors(true).
 		SetText("[yellow]Enter[-] Join/Send   [yellow]Tab[-] Next box   [yellow]↑/↓[-] Move/Scroll   [yellow]Ctrl+L[-] Leave")
 	s.root = tview.NewFlex().SetDirection(tview.FlexRow).
@@ -227,21 +227,4 @@ func displayText(text string) string {
 			return ch
 		}
 	}, text)
-}
-
-// collapsingLine is a Flex that gives line no row while it is empty, so the
-// room list starts right under the search box. It resizes while drawing, on
-// the UI goroutine.
-type collapsingLine struct {
-	*tview.Flex
-	line *tview.TextView
-}
-
-func (f collapsingLine) Draw(screen tcell.Screen) {
-	height := 0
-	if f.line.GetText(true) != "" {
-		height = 1
-	}
-	f.ResizeItem(f.line, height, 0)
-	f.Flex.Draw(screen)
 }

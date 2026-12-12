@@ -657,6 +657,9 @@ func TestF4KeyboardFlowPresenceLinesAndJoinedRoom(t *testing.T) {
 	ui.key(tcell.KeyF4)
 	ui.connected(t)
 	ui.see(t, "One Piece")
+	if search, community := ui.rowOf(t, "Search:"), ui.rowOf(t, "COMMUNITY"); community != search+2 {
+		t.Fatalf("Search at row %d, COMMUNITY at row %d, want one blank row between", search, community)
+	}
 	if got := ui.see(t, "Enter Join/Send   Tab Next box   ↑/↓ Move/Scroll   Ctrl+L Leave"); strings.Contains(got, "PgUp") {
 		t.Fatal("help still lists PgUp/PgDn")
 	}
