@@ -32,7 +32,7 @@ func NewLogin(d Deps) *Login {
 		AddFormItem(l.pass).
 		AddButton("Login", l.login).
 		AddButton("Register", l.register)
-	l.form.SetBorder(true).SetTitle(" MangaHub: log in or register ")
+	l.form.SetBorder(true).SetTitle(" MangaHub ")
 	l.root = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(l.form, 9, 0, true).
 		AddItem(l.msg, 2, 0, false).
