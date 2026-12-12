@@ -12,13 +12,13 @@ import (
 )
 
 // Browser searches the catalog. Enter in the search box searches; Ctrl+U
-// clears it; Down or Tab moves to the results; Enter on a result opens Details.
+// clears it; Tab moves to the results; Enter on a result opens Details.
 type Browser struct {
 	deps    Deps
 	details *Details
 	root    *tview.Flex
 	query   *tview.InputField
-	results *tview.List
+	results *tview.Table
 	msg     *tview.TextView
 	manga   []api.Manga
 	seq     int  // ignores replies to searches superseded by a newer one
@@ -35,14 +35,18 @@ func NewBrowser(d Deps, details *Details) *Browser {
 			b.search()
 		case tcell.KeyTab:
 			// Arrows stay inside a box; Tab and Esc move between boxes.
-			if b.results.GetItemCount() > 0 {
+			if len(b.manga) > 0 {
 				d.Focus(b.results)
 			}
 		}
 	})
-	// The highlight shows only while the list has the cursor.
-	b.results = tview.NewList().ShowSecondaryText(false).SetHighlightFullLine(true).SetSelectedFocusOnly(true)
-	b.results.SetSelectedFunc(func(i int, _, _ string, _ rune) { b.open(i) })
+	// Title and Author columns, laid out like the Library table. ↑/↓ wrap,
+	// and the selection bar shows only while the table has the cursor.
+	b.results = tview.NewTable().SetFixed(1, 0).SetWrapSelection(true, false)
+	b.results.SetFocusFunc(func() { b.results.SetSelectedStyle(tcell.StyleDefault) })
+	b.results.SetBlurFunc(func() { b.results.SetSelectedStyle(unfocusedSelection(b.results)) })
+	b.results.SetSelectedStyle(unfocusedSelection(b.results))
+	b.results.SetSelectedFunc(func(row, _ int) { b.open(row - 1) })
 	b.results.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
 		if ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyEscape {
 			d.Focus(b.query)
@@ -57,7 +61,31 @@ func NewBrowser(d Deps, details *Details) *Browser {
 		AddItem(b.results, 0, 1, false).
 		AddItem(helpLine("Enter", "Search", "Ctrl+U", "Clear search", "Tab", "Results", "Esc", "Back to search"), 1, 0, false)
 	b.root.SetBorder(true).SetTitle(" Manga Browser ")
+	b.render()
 	return b
+}
+
+// authorWidth fits the longest seeded author ("Muneyuki Kaneshiro").
+const authorWidth = 20
+
+// render draws the header and one row per result. A table with only the
+// header is not selectable, because tview loops forever moving the
+// selection when no row can be selected.
+func (b *Browser) render() {
+	b.results.Clear()
+	header := func(text string) *tview.TableCell {
+		return tview.NewTableCell(text).SetTextColor(tcell.ColorYellow).SetSelectable(false)
+	}
+	b.results.SetCell(0, 0, header("Title").SetExpansion(1))
+	b.results.SetCell(0, 1, header(fmt.Sprintf("  %-*s", authorWidth, "Author")))
+	for i, m := range b.manga {
+		b.results.SetCell(i+1, 0, tview.NewTableCell(tview.Escape(m.Title)).SetExpansion(1))
+		b.results.SetCell(i+1, 1, tview.NewTableCell(tview.Escape(fmt.Sprintf("  %-*s", authorWidth, m.Author))))
+	}
+	b.results.SetSelectable(len(b.manga) > 0, false)
+	if len(b.manga) > 0 {
+		b.results.Select(1, 0)
+	}
 }
 
 func (b *Browser) Name() string          { return tui.ScreenBrowser }
@@ -79,7 +107,7 @@ func (b *Browser) Reset() {
 	b.loaded = false
 	b.manga = nil
 	b.query.SetText("")
-	b.results.Clear()
+	b.render()
 	b.msg.SetText("")
 }
 
@@ -103,10 +131,7 @@ func (b *Browser) run(focusResults bool) {
 			return
 		}
 		b.manga = found
-		b.results.Clear()
-		for _, m := range found {
-			b.results.AddItem(tview.Escape(fmt.Sprintf("%s (%s)", m.Title, m.Author)), "", 0, nil)
-		}
+		b.render()
 		if len(found) == 0 {
 			showInfo(b.msg, "No results.")
 			return

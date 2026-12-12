@@ -128,6 +128,25 @@ func TestBrowserListsTheCatalogOnFirstVisit(t *testing.T) {
 	if focused != search {
 		t.Fatal("opening list took the cursor from Search")
 	}
+	// Results are a table: a yellow Title/Author header, then one row each.
+	var header, row string
+	for _, line := range strings.Split(draw(t, b.Root()), "\n") {
+		switch {
+		case strings.Contains(line, "Title") && strings.Contains(line, "Author"):
+			header = line
+		case strings.Contains(line, "One Piece"):
+			row = line
+		}
+	}
+	if header == "" || !strings.Contains(row, "Eiichiro Oda") || strings.Contains(row, "(") {
+		t.Fatalf("header %q, row %q; want a Title/Author header and the author in its own column", header, row)
+	}
+	if colorOf(t, b.Root(), "Author") != tcell.ColorYellow {
+		t.Fatal("header not yellow")
+	}
+	if strings.Index(header, "Author") != strings.Index(row, "Eiichiro Oda") {
+		t.Fatalf("author not under its header:\n%s\n%s", header, row)
+	}
 
 	// A later visit keeps the list; after Reset (logout) the next visit lists again.
 	b.OnShow()
