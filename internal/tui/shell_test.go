@@ -2,6 +2,7 @@ package tui_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/gdamore/tcell/v2"
@@ -134,5 +135,55 @@ func TestShortcutKeysNavigateOnlyWhenAllowed(t *testing.T) {
 	// Other keys pass through to the focused widget.
 	if ev := sh.HandleKey(tcell.NewEventKey(tcell.KeyRune, 'x', tcell.ModNone)); ev == nil {
 		t.Errorf("rune key was swallowed")
+	}
+}
+
+func TestFooterListsShortcutsOnlyAfterLogin(t *testing.T) {
+	allowed := false
+	sh := tui.NewShell([]tui.Shortcut{
+		{Key: tcell.KeyF2, Label: "Browser", Screen: "browser"},
+		{Key: tcell.KeyF10, Label: "Logout", Action: func() {}},
+	}, nil)
+	sh.Allowed = func() bool { return allowed }
+	register(t, sh, "login", "browser")
+	footer := func() string {
+		screen := tcell.NewSimulationScreen("UTF-8")
+		if err := screen.Init(); err != nil {
+			t.Fatal(err)
+		}
+		defer screen.Fini()
+		screen.SetSize(80, 10)
+		sh.Root().SetRect(0, 0, 80, 10)
+		sh.Root().Draw(screen)
+		screen.Show()
+		cells, width, _ := screen.GetContents()
+		var line []rune
+		for _, c := range cells[len(cells)-width:] {
+			if len(c.Runes) > 0 {
+				line = append(line, c.Runes[0])
+			}
+		}
+		return string(line)
+	}
+
+	if err := sh.Show("login"); err != nil {
+		t.Fatal(err)
+	}
+	if got := footer(); !strings.Contains(got, "Ctrl+C Quit") || strings.Contains(got, "F2") || strings.Contains(got, "Logout") {
+		t.Fatalf("login footer = %q, want only Ctrl+C Quit", got)
+	}
+	allowed = true
+	if err := sh.Show("browser"); err != nil {
+		t.Fatal(err)
+	}
+	if got := footer(); !strings.Contains(got, "F2 Browser") || !strings.Contains(got, "F10 Logout") {
+		t.Fatalf("logged-in footer = %q, want every shortcut", got)
+	}
+	allowed = false
+	if err := sh.Show("login"); err != nil {
+		t.Fatal(err)
+	}
+	if got := footer(); strings.Contains(got, "F2") {
+		t.Fatalf("footer after logout = %q, want only Ctrl+C Quit", got)
 	}
 }

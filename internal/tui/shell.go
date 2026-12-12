@@ -40,7 +40,7 @@ type Shortcut struct {
 
 // Shell is the page registry: it shows one registered Screen at a time, runs
 // its OnShow, and routes global shortcut keys. A status line and a footer
-// listing the shortcuts sit under the screens. Use it only on the UI
+// listing the shortcuts that work now sit under the screens. Use it only on the UI
 // goroutine.
 type Shell struct {
 	// Allowed gates the shortcuts, for example until the user has logged
@@ -49,6 +49,7 @@ type Shell struct {
 
 	pages     *tview.Pages
 	status    *tview.TextView
+	footer    *tview.TextView
 	root      *tview.Flex
 	screens   map[string]Screen
 	current   string
@@ -67,17 +68,26 @@ func NewShell(shortcuts []Shortcut, focus func(tview.Primitive)) *Shell {
 		shortcuts: shortcuts,
 		focus:     focus,
 	}
-	var help []string
-	for _, sc := range shortcuts {
-		help = append(help, fmt.Sprintf("[yellow]%s[-] %s", tcell.KeyNames[sc.Key], sc.Label))
-	}
-	help = append(help, "[yellow]Ctrl+C[-] Quit")
-	footer := tview.NewTextView().SetDynamicColors(true).SetText(strings.Join(help, "  "))
+	s.footer = tview.NewTextView().SetDynamicColors(true)
+	s.renderFooter()
 	s.root = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(s.pages, 0, 1, true).
 		AddItem(s.status, 1, 0, false).
-		AddItem(footer, 1, 0, false)
+		AddItem(s.footer, 1, 0, false)
 	return s
+}
+
+// renderFooter lists the shortcuts that work now: only Ctrl+C until
+// Allowed reports true (before login), then every shortcut.
+func (s *Shell) renderFooter() {
+	var help []string
+	if s.Allowed == nil || s.Allowed() {
+		for _, sc := range s.shortcuts {
+			help = append(help, fmt.Sprintf("[yellow]%s[-] %s", tcell.KeyNames[sc.Key], sc.Label))
+		}
+	}
+	help = append(help, "[yellow]Ctrl+C[-] Quit")
+	s.footer.SetText(strings.Join(help, "  "))
 }
 
 // Root is the shell's primitive; set it as the application root.
@@ -103,6 +113,7 @@ func (s *Shell) Show(name string) error {
 	}
 	s.current = name
 	s.status.SetText("")
+	s.renderFooter()
 	s.pages.SwitchToPage(name)
 	if s.focus != nil {
 		s.focus(sc.Root())
