@@ -17,15 +17,16 @@ func TestK03JoinShowsHistoryAndLiveMembers(t *testing.T) {
 
 	bob := ready(t, url, signed(t, tokens, "bob"), "bob")
 	join(t, bob, "general")
-	snap := await(t, bob, func(s Snapshot) bool { return len(s.Events) == 2 && len(s.Members) == 2 })
+	snap := await(t, bob, func(s Snapshot) bool { return len(s.Events) == 2 })
 	events := snap.Events
-	if events[1].Unix == 0 {
-		t.Fatalf("history has no timestamp: %+v", events[1])
+	if events[0].Unix == 0 {
+		t.Fatalf("history has no timestamp: %+v", events[0])
 	}
-	events[1].Unix = 0
+	events[0].Unix = 0
+	// No line for bob's own join; the present line lists the others.
 	want := []Event{
-		{Type: "joined", Room: "general", User: "bob"},
 		{Type: "history", Room: "general", User: "alice", Text: "said before bob"},
+		{Type: "present", Room: "general", Users: []string{"alice"}},
 	}
 	if !reflect.DeepEqual(events, want) || !reflect.DeepEqual(snap.Members, []string{"alice", "bob"}) {
 		t.Fatalf("events = %+v, members = %v", events, snap.Members)
@@ -34,7 +35,15 @@ func TestK03JoinShowsHistoryAndLiveMembers(t *testing.T) {
 	// The list follows the room: alice sees bob arrive and leave.
 	await(t, alice, func(s Snapshot) bool { return reflect.DeepEqual(s.Members, []string{"alice", "bob"}) })
 	must(t, bob.Leave())
-	await(t, alice, func(s Snapshot) bool { return reflect.DeepEqual(s.Members, []string{"alice"}) })
+	gone := await(t, alice, func(s Snapshot) bool { return reflect.DeepEqual(s.Members, []string{"alice"}) })
+	// alice saw: nobody else, her chat, bob joined, bob left, nobody else again.
+	var kinds []string
+	for _, ev := range gone.Events {
+		kinds = append(kinds, ev.Type+":"+ev.User+strings.Join(ev.Users, ","))
+	}
+	if want := []string{"present:", "chat:alice", "joined:bob", "left:bob", "present:"}; !reflect.DeepEqual(kinds, want) {
+		t.Fatalf("alice's buffer = %v, want %v", kinds, want)
+	}
 	if left := await(t, bob, func(s Snapshot) bool { return s.State.Membership == NoRoom }); left.Members != nil {
 		t.Fatalf("members kept after leaving: %v", left.Members)
 	}

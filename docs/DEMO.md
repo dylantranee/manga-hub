@@ -70,7 +70,7 @@ Restart TUI A, which was terminated in Act 3, and log in again as alice before o
 |---|---|---|---|
 | F05-1 | **Khoi:** A (alice) and C (bob) open F4, select General, and press Enter. The cursor moves to Message on its own; type and send with Enter | Each client opened `GET /ws` with its JWT and upgraded. Each message appears immediately on both screens | HTTP upgrade, full-duplex |
 | F05-6 | **Khoi:** type a draft in A while C sends, then send A's draft | The incoming message appears and A keeps the draft and focus | Full-duplex |
-| F05-2 | **Khoi:** B opens F4, searches for One Piece, then selects it and presses Enter. Send in both rooms | B sees only the manga room's messages. Switch B to General: it shows General's earlier chat dimmed and "In room: alice, bob, charlie" | Room isolation |
+| F05-2 | **Khoi:** B opens F4, searches for One Piece, then selects it and presses Enter. Send in both rooms | B sees only the manga room's messages. Switch B to General: it shows General's earlier chat dimmed and "alice and bob are here" | Room isolation |
 | F05-4 | **Khoi:** log out C with F10. In A send a message to General and show the echo. Then press Ctrl+L, rejoin General, and send again | The room shows bob left and A can keep chatting in the same membership. Rejoining replays the room's recent chat from the server | Connection lifecycle |
 | X-4 | **Khoi:** show Connection Status (F6) after K05 lands | TCP, UDP and WebSocket state. Until K05, F4 shows the WebSocket state | |
 

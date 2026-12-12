@@ -287,12 +287,17 @@ func (c *Client) applyResponse(msg response, pending *transition) (bool, error) 
 			failure = errors.New("unexpected event before room confirmation")
 			break
 		}
+		// The header confirms this client's own join, so it is not listed.
 		s.Membership, s.Room, s.Target, s.Err = Joined, msg.Room, "", ""
 		s.DeliveryUncertain = false
-		c.appendLocked(Event{Type: "joined", Room: msg.Room, User: msg.User})
 		confirmed, changed = true, true
 	case s.Membership == Joined && msg.Room == s.Room && msg.Type == "members":
+		hadOthers := len(c.others(c.members)) > 0
+		first := c.members == nil
 		c.members = slices.Clone(*msg.Users)
+		if others := c.others(c.members); first || (hadOthers && len(others) == 0) {
+			c.appendLocked(Event{Type: "present", Room: msg.Room, Users: others})
+		}
 		changed = true
 	case s.Membership == Joined && msg.Room == s.Room:
 		ev := Event{Type: msg.Type, Room: msg.Room, User: msg.User, Text: msg.Text}
@@ -307,6 +312,17 @@ func (c *Client) applyResponse(msg response, pending *transition) (bool, error) 
 		c.notify()
 	}
 	return confirmed, failure
+}
+
+// others is members without this client's own username.
+func (c *Client) others(members []string) []string {
+	out := make([]string, 0, len(members))
+	for _, name := range members {
+		if name != c.username {
+			out = append(out, name)
+		}
+	}
+	return out
 }
 
 func (c *Client) appendLocked(ev Event) {

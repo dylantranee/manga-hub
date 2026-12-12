@@ -67,9 +67,7 @@ func (s *Screen) build() {
 	})
 	right := tview.NewFlex().SetDirection(tview.FlexRow)
 	right.SetBorder(true).SetTitle(" Chat ")
-	s.members = tview.NewTextView()
 	right.AddItem(s.room, 1, 0, false).
-		AddItem(s.members, 1, 0, false).
 		AddItem(s.history, 0, 1, true).
 		AddItem(s.feedback, 1, 0, false).
 		AddItem(s.draft, 1, 0, false)
@@ -108,15 +106,6 @@ func (s *Screen) render(snap discussionclient.Snapshot) {
 		room = "Leaving " + s.title(st.Room) + "…"
 	}
 	s.room.SetText(displayText(room))
-	members := ""
-	if st.Membership == discussionclient.Joined && snap.Members != nil {
-		names := make([]string, len(snap.Members))
-		for i, name := range snap.Members {
-			names[i] = displayText(name)
-		}
-		members = "In room: " + strings.Join(names, ", ")
-	}
-	s.members.SetText(members)
 	s.draft.SetDisabled(st.Membership != discussionclient.Joined)
 
 	joined := ""
@@ -166,6 +155,8 @@ func (s *Screen) renderHistory(events []discussionclient.Event) {
 			fmt.Fprintf(&out, "[gray]%s %s: %s[-]", tview.Escape("["+stamp(ev.Unix, now)+"]"), user, tview.Escape(displayText(ev.Text)))
 		case "joined", "left":
 			fmt.Fprintf(&out, "[yellow]-- %s %s the room --[-]", user, ev.Type)
+		case "present":
+			fmt.Fprintf(&out, "[yellow]-- %s --[-]", present(ev.Users))
 		}
 	}
 	text := out.String()
@@ -179,6 +170,22 @@ func (s *Screen) renderHistory(events []discussionclient.Event) {
 		s.history.ScrollToEnd()
 	} else {
 		s.history.ScrollTo(row, col)
+	}
+}
+
+// present says who else is in the room as a sentence.
+func present(users []string) string {
+	names := make([]string, len(users))
+	for i, name := range users {
+		names[i] = tview.Escape(displayText(name))
+	}
+	switch len(names) {
+	case 0:
+		return "No one else is here"
+	case 1:
+		return names[0] + " is here"
+	default:
+		return strings.Join(names[:len(names)-1], ", ") + " and " + names[len(names)-1] + " are here"
 	}
 }
 

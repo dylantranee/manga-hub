@@ -182,6 +182,39 @@ func (ui *terminal) visible() string {
 	return ui.sim.frame.Load().(string)
 }
 
+// green reports whether the first on-screen occurrence of text in the room
+// list (the left third of the screen) is drawn in green, as text or, on the
+// selected row, as background.
+func (ui *terminal) green(t *testing.T, text string) bool {
+	t.Helper()
+	var found, green bool
+	ui.do(t, func() {
+		cells, width, _ := ui.sim.GetContents()
+		want := []rune(text)
+		for y := 0; y*width < len(cells) && !found; y++ {
+			row := cells[y*width : (y+1)*width]
+			for x := 0; x+len(want) <= width/3 && !found; x++ {
+				match := true
+				for i, r := range want {
+					if len(row[x+i].Runes) == 0 || row[x+i].Runes[0] != r {
+						match = false
+						break
+					}
+				}
+				if match {
+					// A selected row is drawn reversed: green turns into the background.
+					fg, bg, _ := row[x].Style.Decompose()
+					found, green = true, fg == tcell.ColorGreen || bg == tcell.ColorGreen
+				}
+			}
+		}
+	})
+	if !found {
+		t.Fatalf("%q not on screen: %s", text, ui.visible())
+	}
+	return green
+}
+
 func until(t *testing.T, description string, ready func() bool) {
 	t.Helper()
 	deadline := time.NewTimer(uiWait)
@@ -390,7 +423,7 @@ func TestF4ChatWhileTypingNavigationAndDraftIsolation(t *testing.T) {
 	// Leaving moves focus back to the room list.
 	ui.key(tcell.KeyEnter)
 	// Rejoining replays the room's history from the server.
-	got = ui.see(t, "In room: alice, bob")
+	got = ui.see(t, "bob is here")
 	if !strings.Contains(got, "bob: while hidden") {
 		t.Fatalf("rejoining did not replay earlier chat: %s", got)
 	}
@@ -587,7 +620,7 @@ func TestF4JoinShowsEarlierChatAndWhoIsHere(t *testing.T) {
 	ui.key(tcell.KeyF4)
 	ui.see(t, "WS: Connected")
 	ui.key(tcell.KeyEnter)
-	ui.see(t, "In room: alice")
+	ui.see(t, "No one else is here")
 	ui.key(tcell.KeyCtrlL)
 	ui.see(t, "Choose a room and press Enter")
 
@@ -596,13 +629,13 @@ func TestF4JoinShowsEarlierChatAndWhoIsHere(t *testing.T) {
 	transmit(t, bob, "chat", "general", "said before alice")
 	read(t, bob)
 	ui.key(tcell.KeyEnter)
-	got := ui.see(t, "In room: alice, bob")
+	got := ui.see(t, "bob is here")
 	if !strings.Contains(got, "bob: said before alice") {
 		t.Fatalf("earlier chat missing after join: %s", got)
 	}
 }
 
-func TestF4KeyboardFlowMemberLineAndJoinedMarker(t *testing.T) {
+func TestF4KeyboardFlowPresenceLinesAndJoinedRoom(t *testing.T) {
 	httpURL, wsURL, tokens := fixture(t, func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"manga": []api.Manga{{ID: "one-piece", Title: "One Piece"}}})
 	})
@@ -622,10 +655,9 @@ func TestF4KeyboardFlowMemberLineAndJoinedMarker(t *testing.T) {
 	ui.see(t, "1 manga rooms")
 	ui.key(tcell.KeyDown)
 	ui.key(tcell.KeyEnter)
-	got := ui.see(t, "# One Piece")
-	ui.see(t, "One Piece (joined)")
-	if strings.Contains(got, "General (joined)") {
-		t.Fatal("General marked while in One Piece")
+	ui.see(t, "# One Piece")
+	if !ui.green(t, "One Piece") || ui.green(t, "General") {
+		t.Fatal("joined room is not the one shown in green")
 	}
 
 	// The confirmed join put focus in the message box.
@@ -642,30 +674,34 @@ func TestF4KeyboardFlowMemberLineAndJoinedMarker(t *testing.T) {
 	ui.key(tcell.KeyDown)
 	ui.key(tcell.KeyUp)
 	ui.key(tcell.KeyEnter)
-	ui.see(t, "# General")
-	got = ui.see(t, "General (joined)")
-	if strings.Contains(got, "One Piece (joined)") {
-		t.Fatal("old room still marked after switching")
+	got := ui.see(t, "# General")
+	if !ui.green(t, "General") || ui.green(t, "One Piece") {
+		t.Fatal("old room still green after switching")
+	}
+	// Own joins are not listed; the chat says who else is here instead.
+	if strings.Contains(got, "alice joined") {
+		t.Fatal("own join listed in the chat")
 	}
 
-	// The member line follows the room live.
-	ui.see(t, "In room: alice")
+	ui.see(t, "No one else is here")
 	bob := peer(t, wsURL, issue(t, tokens, "bob"))
 	enter(t, bob, "general")
-	ui.see(t, "In room: alice, bob")
+	ui.see(t, "bob joined the room")
 	transmit(t, bob, "leave", "general", "")
 	read(t, bob)
-	until(t, "member line without bob", func() bool {
+	until(t, "room empty again", func() bool {
 		v := ui.visible()
-		return strings.Contains(v, "In room: alice") && !strings.Contains(v, "In room: alice, bob")
+		left := strings.Index(v, "bob left the room")
+		return left >= 0 && strings.Contains(v[left:], "No one else is here")
 	})
 
 	// Leaving moves focus to the list, so Enter rejoins at once.
 	ui.key(tcell.KeyCtrlL)
 	ui.see(t, "Choose a room and press Enter")
-	if strings.Contains(ui.visible(), "(joined)") || strings.Contains(ui.visible(), "In room:") {
-		t.Fatal("joined marker or member line kept after leaving")
+	if ui.green(t, "General") {
+		t.Fatal("General still green after leaving")
 	}
 	ui.key(tcell.KeyEnter)
-	ui.see(t, "General (joined)")
+	ui.see(t, "# General")
+	until(t, "General green after rejoin", func() bool { return ui.green(t, "General") })
 }

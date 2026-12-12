@@ -150,12 +150,12 @@ func (s *Screen) renderRooms(manga []roomChoice) {
 	s.rooms.Select(selected, 0)
 }
 
-// paintRooms writes each room's cell and marks the joined room.
+// paintRooms writes each room's cell and shows the joined room in green.
 func (s *Screen) paintRooms() {
 	for row, choice := range s.rows {
 		cell := tview.NewTableCell(tview.Escape(choice.title))
 		if choice.id == s.joined {
-			cell.SetText(tview.Escape(choice.title) + " (joined)").SetTextColor(tcell.ColorGreen)
+			cell.SetTextColor(tcell.ColorGreen)
 		}
 		s.rooms.SetCell(row, 0, cell)
 	}

@@ -53,7 +53,6 @@ type Screen struct {
 	catalog    *tview.TextView
 	connection *tview.TextView
 	room       *tview.TextView
-	members    *tview.TextView
 	history    *tview.TextView
 	draft      *tview.InputField
 	feedback   *tview.TextView

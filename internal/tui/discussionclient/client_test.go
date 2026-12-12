@@ -138,6 +138,17 @@ func join(t *testing.T, c runningClient, room string) {
 	await(t, c, func(s Snapshot) bool { return s.State.Membership == Joined && s.State.Room == room })
 }
 
+// onlyReplay reports whether every buffered event came from the server's
+// join replay (history) or the client's own present line.
+func onlyReplay(snapshot Snapshot) bool {
+	for _, ev := range snapshot.Events {
+		if ev.Type != "history" && ev.Type != "present" {
+			return false
+		}
+	}
+	return true
+}
+
 func hasChat(snapshot Snapshot, text string) bool {
 	for _, ev := range snapshot.Events {
 		if ev.Type == "chat" && ev.Text == text {
@@ -180,7 +191,7 @@ func TestK03RoomChatIsolationAndLateJoin(t *testing.T) {
 	join(t, charlie, "general")
 	// Earlier general chat arrives only as replayed history, never as live chat.
 	snap = await(t, charlie, func(s Snapshot) bool { return s.Members != nil })
-	if snap.Events[0].Type != "joined" || hasChat(snap, "Reply") || hasChat(snap, "Chào [red]世界") {
+	if !onlyReplay(snap) || hasChat(snap, "Reply") || hasChat(snap, "Chào [red]世界") {
 		t.Fatalf("late join replayed earlier chat as live chat: %+v", snap.Events)
 	}
 	must(t, alice.Send("after late join"))
@@ -220,8 +231,8 @@ func TestK03SameJWTLeaveSwitchAndRejoin(t *testing.T) {
 		t.Fatalf("leave did not clear state or exposed its barrier: %+v", snap)
 	}
 	join(t, second, "general")
-	if snap := second.Snapshot(); len(snap.Events) != 1 || snap.Events[0].Type != "joined" {
-		t.Fatalf("rejoin retained history: %+v", snap)
+	if snap := second.Snapshot(); !onlyReplay(snap) {
+		t.Fatalf("rejoin retained live events from the old membership: %+v", snap)
 	}
 }
 
@@ -334,7 +345,7 @@ func TestLeaveBarrierIgnoresSameNameAndOldEvents(t *testing.T) {
 			p.send(t, response{Type: "joined", User: "alice", Room: target})
 			await(t, c, func(s Snapshot) bool { return s.State.Membership == Joined && s.State.Room == target })
 		}
-		if s := c.Snapshot(); len(s.Events) != 1 || s.Events[0].Type != "joined" || s.State.Err != "" {
+		if s := c.Snapshot(); len(s.Events) != 0 || s.State.Err != "" {
 			t.Fatalf("stale event or internal error reached a new room: %+v", s)
 		}
 	}
@@ -410,8 +421,9 @@ func TestValidationAndIndependentBufferSnapshot(t *testing.T) {
 	valid := strings.Repeat("界", 1365) + "x"
 	must(t, c.Send(valid))
 	first := await(t, c, func(s Snapshot) bool { return hasChat(s, valid) })
-	first.Events[0].User = "mutated"
-	if c.Snapshot().Events[0].User != "alice" {
+	last := len(first.Events) - 1
+	first.Events[last].User = "mutated"
+	if c.Snapshot().Events[last].User != "alice" {
 		t.Fatal("snapshot exposed client-owned data")
 	}
 	for i := range 110 {

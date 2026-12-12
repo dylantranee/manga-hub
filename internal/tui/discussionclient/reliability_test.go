@@ -203,15 +203,10 @@ func TestK03BarrierWithSameJWTAndQueuedEvents(t *testing.T) {
 				must(t, first.Join(target))
 			}
 			snap := await(t, first, func(s Snapshot) bool { return s.State.Membership == Joined && s.State.Room == target })
-			// Only the new membership's joined and its server replay may follow;
-			// no live event from the old membership.
-			if len(snap.Events) == 0 || snap.Events[0].Type != "joined" || snap.State.Err != "" {
+			// Only the new membership's server replay may appear; no live
+			// event from the old membership.
+			if !onlyReplay(snap) || snap.State.Err != "" {
 				t.Fatalf("room after confirmed transition: %+v", snap)
-			}
-			for _, ev := range snap.Events[1:] {
-				if ev.Type != "history" && ev.Type != "members" {
-					t.Fatalf("room after confirmed transition: %+v", snap)
-				}
 			}
 			if earlyTransition.Load() || earlyJoin.Load() {
 				t.Fatal("client changed rooms before the relay released the private confirmation")
