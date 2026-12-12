@@ -6,6 +6,8 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"net/http"
+	"net/http/httptest"
 	"regexp"
 	"strconv"
 	"strings"
@@ -21,6 +23,7 @@ import (
 	identityinfra "github.com/dylantranee/manga-hub/internal/identity/infra"
 	"github.com/dylantranee/manga-hub/internal/notification/transport"
 	"github.com/dylantranee/manga-hub/internal/tui"
+	"github.com/dylantranee/manga-hub/internal/tui/api"
 	"github.com/dylantranee/manga-hub/internal/tui/notificationclient"
 	"github.com/dylantranee/manga-hub/internal/tui/notificationstui"
 	"github.com/dylantranee/manga-hub/internal/tui/screens"
@@ -72,7 +75,16 @@ func startTerminal(t *testing.T, addr string) *terminal {
 	if err := shell.Register(notifications); err != nil {
 		t.Fatal(err)
 	}
-	if err := shell.Register(screens.NewBrowser(screens.Deps{Focus: focus}, nil)); err != nil {
+	// The Browser lists the catalog when first shown; an empty catalog keeps
+	// this terminal independent of a real backend.
+	catalog := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"manga":[]}`)
+	}))
+	t.Cleanup(catalog.Close)
+	browserDeps := screens.Deps{
+		API: api.New(catalog.URL, session, 5*time.Second), Dispatch: updates, Guard: guard, Focus: focus,
+	}
+	if err := shell.Register(screens.NewBrowser(browserDeps, nil)); err != nil {
 		t.Fatal(err)
 	}
 	app.SetRoot(shell.Root(), true).SetInputCapture(shell.HandleKey)

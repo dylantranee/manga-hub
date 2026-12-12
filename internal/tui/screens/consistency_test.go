@@ -29,6 +29,7 @@ func searchBrowser(t *testing.T, url string) (*screens.Browser, *tview.Primitive
 		Guard:    &tui.Guard{},
 	}, nil)
 	b.OnShow()
+	ui.next(t) // the opening list
 	typeText(*focused, "one")
 	press(*focused, tcell.KeyEnter)
 	ui.next(t)
@@ -100,4 +101,46 @@ func TestBrowserArrowsStayInTheResults(t *testing.T) {
 	if text := draw(t, b.Root()); !strings.Contains(text, "Tab Results") || strings.Contains(text, "Down Results") {
 		t.Fatalf("help line not updated; screen:\n%s", text)
 	}
+}
+
+func TestBrowserListsTheCatalogOnFirstVisit(t *testing.T) {
+	queries := make(chan string, 4)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		queries <- r.URL.Query().Get("q")
+		_, _ = io.WriteString(w, `{"manga":[{"id":"one-piece","title":"One Piece","author":"Eiichiro Oda"}]}`)
+	}))
+	t.Cleanup(srv.Close)
+	ui := make(uiQueue, 1)
+	var focused tview.Primitive
+	b := screens.NewBrowser(screens.Deps{
+		API: api.New(srv.URL, tui.NewSession(), 5*time.Second), Dispatch: ui, Guard: &tui.Guard{},
+		Focus: func(p tview.Primitive) { focused = p },
+	}, nil)
+	b.OnShow()
+	search := focused
+	ui.next(t)
+	if q := <-queries; q != "" {
+		t.Fatalf("opening query = %q, want empty", q)
+	}
+	if text := draw(t, b.Root()); !strings.Contains(text, "One Piece") || !strings.Contains(text, "1 results. Enter for details.") {
+		t.Fatalf("opening list not drawn; screen:\n%s", text)
+	}
+	if focused != search {
+		t.Fatal("opening list took the cursor from Search")
+	}
+
+	// A later visit keeps the list; after Reset (logout) the next visit lists again.
+	b.OnShow()
+	select {
+	case q := <-queries:
+		t.Fatalf("second visit searched again (%q)", q)
+	case <-time.After(100 * time.Millisecond):
+	}
+	b.Reset()
+	if text := draw(t, b.Root()); strings.Contains(text, "One Piece") {
+		t.Fatalf("Reset kept the results; screen:\n%s", text)
+	}
+	b.OnShow()
+	ui.next(t)
+	<-queries
 }

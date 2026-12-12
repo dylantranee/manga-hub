@@ -21,7 +21,8 @@ type Browser struct {
 	results *tview.List
 	msg     *tview.TextView
 	manga   []api.Manga
-	seq     int // ignores replies to searches superseded by a newer one
+	seq     int  // ignores replies to searches superseded by a newer one
+	loaded  bool // the first visit after login has shown the opening list
 }
 
 // NewBrowser builds the Browser screen; selecting a result opens details.
@@ -61,9 +62,32 @@ func NewBrowser(d Deps, details *Details) *Browser {
 
 func (b *Browser) Name() string          { return tui.ScreenBrowser }
 func (b *Browser) Root() tview.Primitive { return b.root }
-func (b *Browser) OnShow()               { b.deps.Focus(b.query) }
 
-func (b *Browser) search() {
+// OnShow focuses Search. The first visit after login also lists the
+// catalog's first page, as an empty search, without moving the cursor.
+func (b *Browser) OnShow() {
+	b.deps.Focus(b.query)
+	if !b.loaded {
+		b.loaded = true
+		b.run(false)
+	}
+}
+
+// Reset clears the screen for logout, so the next login lists again.
+func (b *Browser) Reset() {
+	b.seq++
+	b.loaded = false
+	b.manga = nil
+	b.query.SetText("")
+	b.results.Clear()
+	b.msg.SetText("")
+}
+
+func (b *Browser) search() { b.run(true) }
+
+// run searches for the query; focusResults moves the cursor to the results,
+// as a search the user started does.
+func (b *Browser) run(focusResults bool) {
 	q := b.query.GetText()
 	b.seq++
 	seq := b.seq
@@ -88,7 +112,9 @@ func (b *Browser) search() {
 			return
 		}
 		showInfo(b.msg, fmt.Sprintf("%d results. Enter for details.", len(found)))
-		b.deps.Focus(b.results)
+		if focusResults {
+			b.deps.Focus(b.results)
+		}
 	})
 }
 
