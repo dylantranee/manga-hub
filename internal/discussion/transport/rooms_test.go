@@ -118,7 +118,18 @@ func send(t *testing.T, conn *websocket.Conn, data string) {
 	}
 }
 
+// readEvent returns the next event other than members, which every join,
+// leave and disconnect sends to the room; tests of the member list use readRaw.
 func readEvent(t *testing.T, conn *websocket.Conn) testEvent {
+	t.Helper()
+	for {
+		if ev := readRaw(t, conn); ev.Type != "members" {
+			return ev
+		}
+	}
+}
+
+func readRaw(t *testing.T, conn *websocket.Conn) testEvent {
 	t.Helper()
 	if err := conn.SetReadDeadline(time.Now().Add(testWait)); err != nil {
 		t.Fatal(err)
@@ -166,7 +177,7 @@ func join(t *testing.T, conn *websocket.Conn, room, user string) {
 	send(t, conn, `{"type":"join","room":`+quote(room)+`}`)
 	expectEvent(t, conn, testEvent{Type: "joined", Room: room, User: user})
 	for {
-		ev := readEvent(t, conn)
+		ev := readRaw(t, conn)
 		if ev.Type == "members" && ev.Room == room {
 			return
 		}

@@ -110,7 +110,7 @@ func TestDiscussionHistorySurvivesBackendRestart(t *testing.T) {
 	if h := got[1]; h.Type != "history" || h.Room != "general" || h.User != "alice" || h.Text != "before restart" || h.Unix == nil {
 		t.Fatalf("history = %+v", h)
 	}
-	if m := got[2]; m.Type != "members" || m.Users == nil || len(*m.Users) != 0 {
-		t.Fatalf("members = %+v, want an empty list", m)
+	if m := got[2]; m.Type != "members" || m.Users == nil || len(*m.Users) != 1 || (*m.Users)[0] != "bob" {
+		t.Fatalf("members = %+v, want [bob]", m)
 	}
 }

@@ -78,8 +78,8 @@ func (h *Hub) Connect(p domain.Participant, d Delivery) {
 }
 
 // Join makes a connection a member of room or confirms an existing membership.
-// A new member then receives the room's recent history and the other members,
-// after its joined event and before any later room event.
+// A new member then receives the room's recent history, and everyone in the
+// room receives the updated member list.
 func (h *Hub) Join(id domain.ConnectionID, room string) {
 	h.mu.Lock()
 	res, err := h.registry.Join(id, room)
@@ -96,7 +96,7 @@ func (h *Hub) Join(id domain.ConnectionID, room string) {
 		for _, m := range h.history(room).messages {
 			pending = append(pending, reply(id, domain.History(m)))
 		}
-		pending = append(pending, reply(id, domain.Members(room, res.Others)))
+		pending = append(pending, broadcast{event: domain.Members(room, res.Members), to: res.Recipients})
 	}
 	h.finish(pending, nil)
 }
@@ -104,12 +104,15 @@ func (h *Hub) Join(id domain.ConnectionID, room string) {
 // Leave removes a connection from room and acknowledges the change.
 func (h *Hub) Leave(id domain.ConnectionID, room string) {
 	h.mu.Lock()
-	p, ids, ok := h.registry.Leave(id, room)
+	p, rest, ok := h.registry.Leave(id, room)
 	if !ok {
 		h.finish([]broadcast{reply(id, domain.NotMember(room))}, nil)
 		return
 	}
-	h.finish([]broadcast{{event: domain.Left(room, p.Username), to: ids}}, nil)
+	h.finish([]broadcast{
+		{event: domain.Left(room, p.Username), to: append(rest.Recipients, id)},
+		{event: domain.Members(room, rest.Usernames), to: rest.Recipients},
+	}, nil)
 }
 
 // Chat publishes a message to the connection's room, including the sender.
@@ -214,10 +217,10 @@ func (h *Hub) remove(id domain.ConnectionID) ([]Delivery, []broadcast) {
 	p, rooms := h.registry.Remove(id)
 	pending := make([]broadcast, 0, len(rooms))
 	for _, room := range rooms {
-		pending = append(pending, broadcast{
-			event: domain.Left(room.Room, p.Username),
-			to:    room.Recipients,
-		})
+		pending = append(pending,
+			broadcast{event: domain.Left(room.Room, p.Username), to: room.Recipients},
+			broadcast{event: domain.Members(room.Room, room.Usernames), to: room.Recipients},
+		)
 	}
 	return []Delivery{d}, pending
 }

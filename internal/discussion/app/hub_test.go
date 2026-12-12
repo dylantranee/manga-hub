@@ -89,7 +89,7 @@ func TestHubStampsChatWithItsClock(t *testing.T) {
 	hub.Chat(1, "general", "hello")
 	expect(t, alice,
 		domain.Event{Type: domain.EventJoined, Room: "general", User: "alice"},
-		domain.Event{Type: domain.EventMembers, Room: "general", Users: []string{}},
+		domain.Event{Type: domain.EventMembers, Room: "general", Users: []string{"alice"}},
 		domain.Event{Type: domain.EventChat, Room: "general", User: "alice", Text: "hello", At: at},
 	)
 }
@@ -114,7 +114,7 @@ func TestHubHistoryOutlivesTheHubThroughItsStore(t *testing.T) {
 	expect(t, bob,
 		domain.Event{Type: domain.EventJoined, Room: "general", User: "bob"},
 		domain.Event{Type: domain.EventHistory, Room: "general", User: "alice", Text: "before restart", At: at},
-		domain.Event{Type: domain.EventMembers, Room: "general", Users: []string{}},
+		domain.Event{Type: domain.EventMembers, Room: "general", Users: []string{"bob"}},
 	)
 }
 
@@ -129,7 +129,7 @@ func TestHubRetriesHistoryAfterAStoreReadFailure(t *testing.T) {
 	hub.Join(1, "general")
 	expect(t, bob,
 		domain.Event{Type: domain.EventJoined, Room: "general", User: "bob"},
-		domain.Event{Type: domain.EventMembers, Room: "general", Users: []string{}},
+		domain.Event{Type: domain.EventMembers, Room: "general", Users: []string{"bob"}},
 	)
 
 	store.mu.Lock()
@@ -140,6 +140,6 @@ func TestHubRetriesHistoryAfterAStoreReadFailure(t *testing.T) {
 	expect(t, charlie,
 		domain.Event{Type: domain.EventJoined, Room: "general", User: "charlie"},
 		domain.Event{Type: domain.EventHistory, Room: "general", User: "alice", Text: "stored", At: at},
-		domain.Event{Type: domain.EventMembers, Room: "general", Users: []string{"bob"}},
+		domain.Event{Type: domain.EventMembers, Room: "general", Users: []string{"bob", "charlie"}},
 	)
 }

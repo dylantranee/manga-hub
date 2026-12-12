@@ -15,10 +15,12 @@ type Participant struct {
 	Username string
 }
 
-// RoomMembers is a snapshot of the recipients remaining in a room.
+// RoomMembers is a snapshot of the recipients remaining in a room and their
+// sorted, distinct usernames.
 type RoomMembers struct {
 	Room       string
 	Recipients []ConnectionID
+	Usernames  []string
 }
 
 type membership struct {
@@ -56,8 +58,8 @@ type JoinResult struct {
 	Recipients []ConnectionID
 	// New is false for a repeat join, which only the requester is told about.
 	New bool
-	// Others are the sorted, distinct usernames of the room's other connections.
-	Others []string
+	// Members are the room's sorted, distinct usernames after the join.
+	Members []string
 }
 
 // Join adds id to room. A repeat join confirms membership only to the
@@ -81,16 +83,21 @@ func (r *Registry) Join(id ConnectionID, room string) (JoinResult, error) {
 		members = make(map[ConnectionID]struct{})
 		r.rooms[room] = members
 	}
-	others := make([]string, 0, len(members))
-	for other := range members {
-		if name := r.participants[other].participant.Username; !slices.Contains(others, name) {
-			others = append(others, name)
-		}
-	}
-	slices.Sort(others)
 	members[id] = struct{}{}
 	member.rooms[room] = struct{}{}
-	return JoinResult{Participant: member.participant, Recipients: recipients(members), New: true, Others: others}, nil
+	return JoinResult{Participant: member.participant, Recipients: recipients(members), New: true, Members: r.usernames(room)}, nil
+}
+
+// usernames is called only with mu held.
+func (r *Registry) usernames(room string) []string {
+	names := make([]string, 0, len(r.rooms[room]))
+	for id := range r.rooms[room] {
+		if name := r.participants[id].participant.Username; !slices.Contains(names, name) {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return names
 }
 
 // Occupied reports whether room has any members.
@@ -100,17 +107,17 @@ func (r *Registry) Occupied(room string) bool {
 	return len(r.rooms[room]) > 0
 }
 
-// Leave removes id from room and returns the remaining members plus id, which
-// receives the same event as an acknowledgement.
-func (r *Registry) Leave(id ConnectionID, room string) (Participant, []ConnectionID, bool) {
+// Leave removes id from room. It returns the remaining members, whose
+// recipients plus id receive the left event.
+func (r *Registry) Leave(id ConnectionID, room string) (Participant, RoomMembers, bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	member := r.participants[id]
 	if _, joined := member.rooms[room]; !joined {
-		return Participant{}, nil, false
+		return Participant{}, RoomMembers{}, false
 	}
 	r.removeFromRoom(id, room, member)
-	return member.participant, append(recipients(r.rooms[room]), id), true
+	return member.participant, r.snapshot(room), true
 }
 
 // ChatRecipients checks membership and takes the room snapshot together.
@@ -135,10 +142,15 @@ func (r *Registry) Remove(id ConnectionID) (Participant, []RoomMembers) {
 	rooms := make([]RoomMembers, 0, len(member.rooms))
 	for room := range member.rooms {
 		r.removeFromRoom(id, room, member)
-		rooms = append(rooms, RoomMembers{Room: room, Recipients: recipients(r.rooms[room])})
+		rooms = append(rooms, r.snapshot(room))
 	}
 	delete(r.participants, id)
 	return member.participant, rooms
+}
+
+// snapshot is called only with mu held.
+func (r *Registry) snapshot(room string) RoomMembers {
+	return RoomMembers{Room: room, Recipients: recipients(r.rooms[room]), Usernames: r.usernames(room)}
 }
 
 // removeFromRoom is called only with mu held.
