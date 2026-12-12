@@ -740,16 +740,10 @@ func (ui *terminal) rowOf(t *testing.T, text string) int {
 	return row
 }
 
-func TestF4ConnectionProblemsShowOnceAndHealthyRowCollapses(t *testing.T) {
-	httpURL, wsURL, tokens := fixture(t, func(c *gin.Context) {
+func TestF4ConnectionProblemShowsOnceAboveMessage(t *testing.T) {
+	httpURL, _, tokens := fixture(t, func(c *gin.Context) {
 		c.JSON(http.StatusOK, gin.H{"manga": []api.Manga{}})
 	})
-	healthy := makeTerminal(t, httpURL, wsURL)
-	healthy.login(t, tokens, "alice")
-	healthy.key(tcell.KeyF4)
-	healthy.connected(t)
-	healthyRow := healthy.rowOf(t, "Rooms")
-
 	// Nothing listens on port 1, so this terminal keeps retrying.
 	down := makeTerminal(t, httpURL, "ws://127.0.0.1:1/ws")
 	down.login(t, tokens, "bob")
@@ -761,8 +755,8 @@ func TestF4ConnectionProblemsShowOnceAndHealthyRowCollapses(t *testing.T) {
 	if strings.Contains(got, "WS: ") {
 		t.Fatalf("status still uses the WS label: %s", got)
 	}
-	if downRow := down.rowOf(t, "Rooms"); healthyRow < 0 || downRow != healthyRow+1 {
-		t.Fatalf("Rooms panel at row %d when healthy and %d when down, want one row lower when down", healthyRow, downRow)
+	if status, message := down.rowOf(t, "Can't reach the server"), down.rowOf(t, "Message:"); status < 0 || status != message-1 {
+		t.Fatalf("status at row %d, Message at row %d, want the status directly above Message", status, message)
 	}
 }
 

@@ -47,16 +47,15 @@ type Screen struct {
 	workers sync.WaitGroup
 
 	// Everything below is owned by the UI goroutine.
-	root       *tview.Flex
-	rooms      *tview.Table
-	query      *tview.InputField
-	catalog    *tview.TextView
-	connection *tview.TextView
-	room       *tview.TextView
-	history    *tview.TextView
-	draft      *tview.InputField
-	feedback   *tview.TextView
-	focusable  []tview.Primitive
+	root      *tview.Flex
+	rooms     *tview.Table
+	query     *tview.InputField
+	catalog   *tview.TextView
+	room      *tview.TextView
+	history   *tview.TextView
+	draft     *tview.InputField
+	feedback  *tview.TextView
+	focusable []tview.Primitive
 
 	rows         map[int]roomChoice
 	titles       map[string]string

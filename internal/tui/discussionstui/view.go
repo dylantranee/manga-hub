@@ -55,7 +55,6 @@ func (s *Screen) build() {
 		AddItem(s.catalog, 1, 0, false).
 		AddItem(s.rooms, 0, 1, true)
 
-	s.connection = tview.NewTextView().SetDynamicColors(true)
 	s.room = tview.NewTextView()
 	s.history = tview.NewTextView().SetDynamicColors(true).SetScrollable(true).SetWordWrap(true)
 	s.feedback = tview.NewTextView().SetDynamicColors(true)
@@ -76,7 +75,6 @@ func (s *Screen) build() {
 	help := tview.NewTextView().SetDynamicColors(true).
 		SetText("[yellow]↑/↓[-] Move  [yellow]Tab/Shift+Tab[-] Focus  [yellow]Enter[-] Search/Join/Send  [yellow]Ctrl+L[-] Leave  [yellow]PgUp/PgDn[-] Scroll  [yellow]End[-] Latest")
 	s.root = tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(s.connection, 1, 0, false).
 		AddItem(panels, 0, 1, true).
 		AddItem(help, 1, 0, false)
 	s.root.SetBorder(true).SetTitle(" Live Discussion ")
@@ -87,15 +85,6 @@ func (s *Screen) build() {
 
 func (s *Screen) render(snap discussionclient.Snapshot) {
 	st := snap.State
-	// The status row exists only while there is a connection problem to
-	// report; otherwise it collapses so the panels use the space.
-	status := connectionStatus(st)
-	s.connection.SetText("[red]" + tview.Escape(displayText(status)) + "[-]")
-	height := 0
-	if status != "" {
-		height = 1
-	}
-	s.root.ResizeItem(s.connection, height, 0)
 
 	room := "Choose a room and press Enter"
 	switch st.Membership {
@@ -133,7 +122,7 @@ func (s *Screen) render(snap discussionclient.Snapshot) {
 }
 
 // connectionStatus is one sentence about the connection, or "" when it is
-// healthy. Connection errors appear here only, never in the chat feedback.
+// healthy.
 func connectionStatus(st discussionclient.State) string {
 	var parts []string
 	switch st.Connection {
@@ -163,14 +152,18 @@ func sentence(text string) string {
 	return text + "."
 }
 
-// renderFeedback shows problems with the user's own actions in the chat.
+// renderFeedback writes the one red line above Message. While the socket is
+// down it explains why; otherwise it shows problems with the user's actions,
+// or the warning that recent chat may not have arrived.
 func (s *Screen) renderFeedback(st discussionclient.State) {
-	message := ""
+	message := connectionStatus(st)
 	if st.Connection == discussionclient.Connected {
-		message = st.Err
-	}
-	if s.localErr != "" {
-		message = s.localErr
+		if st.Err != "" {
+			message = st.Err
+		}
+		if s.localErr != "" {
+			message = s.localErr
+		}
 	}
 	s.feedback.SetText("[red]" + tview.Escape(displayText(message)) + "[-]")
 }
