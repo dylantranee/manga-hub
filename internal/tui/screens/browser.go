@@ -60,11 +60,14 @@ func NewBrowser(d Deps, details *Details) *Browser {
 		AddItem(b.query, 1, 0, true).
 		AddItem(b.msg, 1, 0, false).
 		AddItem(b.results, 0, 1, false).
-		AddItem(helpLine("Enter", "Search", "Ctrl+U", "Clear search", "Tab", "Results", "Esc", "Back to search"), 1, 0, false)
+		AddItem(helpLine("Enter", "Search/Open", "Ctrl+U", "Clear search", "Tab", "Results", "Esc", "Back to search"), 1, 0, false)
 	b.root.SetBorder(true).SetTitle(" Manga Browser ")
 	b.render(false)
 	return b
 }
+
+// browserPage is how many results one search shows.
+const browserPage = 20
 
 // authorWidth fits the longest seeded author ("Muneyuki Kaneshiro");
 // ownedWidth fits the "In library" header.
@@ -106,7 +109,7 @@ func (b *Browser) render(keepSelection bool) {
 }
 
 func (b *Browser) Name() string          { return tui.ScreenBrowser }
-func (b *Browser) Root() tview.Primitive { return b.root }
+func (b *Browser) Root() tview.Primitive { return collapsingFlex{b.root, b.msg} }
 
 // OnShow focuses Search. The first visit after login also lists the
 // catalog's first page, as an empty search, without moving the cursor.
@@ -172,7 +175,8 @@ func (b *Browser) run(focusResults bool) {
 		owned map[string]bool
 	}
 	async(b.deps, func(ctx context.Context) (result, error) {
-		found, err := b.deps.API.Search(ctx, q)
+		// One more than a page tells whether the results were cut off.
+		found, err := b.deps.API.SearchLimit(ctx, q, browserPage+1)
 		if err != nil {
 			return result{}, err
 		}
@@ -188,13 +192,21 @@ func (b *Browser) run(focusResults bool) {
 			return
 		}
 		found := r.found
+		truncated := len(found) > browserPage
+		if truncated {
+			found = found[:browserPage]
+		}
 		b.manga, b.owned = found, r.owned
 		b.render(false)
-		if len(found) == 0 {
+		switch {
+		case len(found) == 0:
 			showInfo(b.msg, "No results.")
 			return
+		case truncated:
+			showInfo(b.msg, fmt.Sprintf("Showing the first %d. Refine your search.", browserPage))
+		default:
+			b.msg.SetText("")
 		}
-		showInfo(b.msg, fmt.Sprintf("%d results. Enter for details.", len(found)))
 		if focusResults {
 			b.deps.Focus(b.results)
 		}
