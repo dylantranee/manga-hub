@@ -418,3 +418,50 @@ func TestLoginShowsWhyTheSessionEnded(t *testing.T) {
 		t.Fatal("Reset kept the message")
 	}
 }
+
+func TestLoginSaysExactlyWhatIsMissing(t *testing.T) {
+	for _, tc := range []struct {
+		name, user, pass string
+		register         bool
+		want             string
+	}{
+		{"both empty", "", "", false, "Enter a username and password."},
+		{"no password", "alice", "", false, "Enter a password."},
+		{"blank username", "   ", "secret123", false, "Enter a username."},
+		{"short password", "alice", "short", true, "Password must be at least 8 characters."},
+		{"long username", strings.Repeat("a", 33), "secret123", true, "Username must be at most 32 characters."},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var requests atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				requests.Add(1)
+			}))
+			t.Cleanup(srv.Close)
+			var focused tview.Primitive
+			login := screens.NewLogin(screens.Deps{
+				API: api.New(srv.URL, tui.NewSession(), 5*time.Second), Dispatch: make(uiQueue, 1), Guard: &tui.Guard{},
+				Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+				Focus: func(p tview.Primitive) { focused = p },
+			})
+			login.OnShow()
+			focused.Focus(func(p tview.Primitive) { focused = p })
+			typeText(focused, tc.user)
+			press(focused, tcell.KeyTab)
+			typeText(focused, tc.pass)
+			press(focused, tcell.KeyTab) // Login button
+			if tc.register {
+				press(focused, tcell.KeyTab) // Register button
+			}
+			press(focused, tcell.KeyEnter)
+			if text := draw(t, login.Root()); !strings.Contains(text, tc.want) {
+				t.Fatalf("want %q; screen:\n%s", tc.want, text)
+			}
+			if c := colorOf(t, login.Root(), tc.want); c != tcell.ColorRed {
+				t.Fatalf("message color = %v, want red", c)
+			}
+			if n := requests.Load(); n != 0 {
+				t.Fatalf("sent %d requests for a form that was not ready", n)
+			}
+		})
+	}
+}
