@@ -65,21 +65,21 @@ func TestUnreachableBackendSaysSo(t *testing.T) {
 	}
 }
 
-func TestLibrarySelectionBarOnlyWhileTableFocused(t *testing.T) {
+func TestLibraryKeepsTheWhiteBarOnTheEditedRow(t *testing.T) {
 	lib, table := showLibrary(t, `[
 		{"manga_id":"one-piece","title":"One Piece","status":"reading","current_chapter":3,"total_chapters":1200,"version":1},
 		{"manga_id":"berserk","title":"Berserk","status":"completed","current_chapter":9,"total_chapters":380,"version":2}]`)
 	plain := backgroundOf(t, lib.Root(), "Berserk")
-	if got := backgroundOf(t, lib.Root(), "One Piece"); got != plain {
-		t.Fatalf("first row highlighted while the table lacks focus: %v vs %v", got, plain)
+	press(table, tcell.KeyEnter)
+	if text := draw(t, lib.Root()); !strings.Contains(text, "Edit progress: One Piece") {
+		t.Fatalf("editor not open; screen:\n%s", text)
 	}
-	table.Focus(noop)
-	if got := backgroundOf(t, lib.Root(), "One Piece"); got == plain {
-		t.Fatal("first row not highlighted while the table has focus")
+	// The form has the cursor, and the bar still marks the edited row in white.
+	if bg := backgroundOf(t, lib.Root(), "One Piece"); bg == plain || bg == tcell.ColorGreen {
+		t.Fatalf("edited row background = %v, want the white bar", bg)
 	}
-	table.Blur()
-	if got := backgroundOf(t, lib.Root(), "One Piece"); got != plain {
-		t.Fatal("highlight kept after the table lost focus")
+	if c := colorOf(t, lib.Root(), "Berserk"); c == tcell.ColorGreen {
+		t.Fatal("green used in the library")
 	}
 }
 

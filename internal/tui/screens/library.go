@@ -32,11 +32,6 @@ type Library struct {
 	selected string // manga ID in the editor
 	seq      int
 	epoch    int // bumped by Reset; replies from before it are dropped
-	// chosen is the manga ID of the row being edited or last saved, drawn in
-	// green; "" when nothing is chosen.
-	chosen string
-	// tableFocused is true while the table has the cursor.
-	tableFocused bool
 }
 
 // NewLibrary builds the Library screen.
@@ -45,19 +40,8 @@ func NewLibrary(d Deps) *Library {
 	// ↑ on the first row wraps to the last and ↓ on the last to the first,
 	// as in the Browser's result list.
 	l.table = tview.NewTable().SetSelectable(true, false).SetFixed(1, 0).SetWrapSelection(true, false)
-	// The selection bar shows only while the table has the cursor, so it
-	// never competes with the edit form.
-	l.table.SetFocusFunc(func() {
-		l.tableFocused = true
-		l.table.SetSelectedStyle(tcell.StyleDefault)
-		l.render()
-	})
-	l.table.SetBlurFunc(func() {
-		l.tableFocused = false
-		l.table.SetSelectedStyle(unfocusedSelection(l.table))
-		l.render()
-	})
-	l.table.SetSelectedStyle(unfocusedSelection(l.table))
+	// The white selection bar stays on the row while its edit form is open,
+	// so it always shows which entry is being edited.
 	l.table.SetSelectedFunc(func(row, _ int) { l.edit(row) })
 	l.table.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
 		if ev.Key() == tcell.KeyRune && ev.Rune() == 'r' {
@@ -101,15 +85,8 @@ func (l *Library) showForm(show bool) {
 	l.root.ResizeItem(l.form, height, 0)
 }
 
-// closeForm hides the form and returns to the list. Cancelling un-chooses
-// the row; a save keeps it green.
+// closeForm hides the form and returns to the list.
 func (l *Library) closeForm() {
-	l.chosen = ""
-	l.leaveForm()
-}
-
-func (l *Library) leaveForm() {
-	l.render()
 	l.showForm(false)
 	l.deps.Focus(l.table)
 }
@@ -151,7 +128,7 @@ func (l *Library) reload() {
 func (l *Library) Reset() {
 	l.seq++
 	l.epoch++
-	l.selected, l.chosen = "", ""
+	l.selected = ""
 	l.model.Set(nil)
 	l.render()
 	l.msg.SetText("")
@@ -211,19 +188,7 @@ func (l *Library) render() {
 		values := []string{tview.Escape(e.Title), e.Status,
 			strconv.Itoa(e.CurrentChapter), strconv.Itoa(e.TotalChapters), strconv.Itoa(e.Version)}
 		for c, v := range values {
-			cell := libraryCell(c, v)
-			if e.MangaID == l.chosen {
-				// The chosen row is green, as the joined room is on the
-				// Discussion screen: green text, or a green bar with dark
-				// text while the table has the cursor on it.
-				cell.SetTextColor(tcell.ColorGreen)
-				if l.tableFocused {
-					cell.SetSelectedStyle(tcell.StyleDefault.Foreground(l.table.GetBackgroundColor()).Background(tcell.ColorGreen))
-				} else {
-					cell.SetSelectedStyle(tcell.StyleDefault.Foreground(tcell.ColorGreen).Background(l.table.GetBackgroundColor()))
-				}
-			}
-			l.table.SetCell(i+1, c, cell)
+			l.table.SetCell(i+1, c, libraryCell(c, v))
 		}
 	}
 	// tview loops forever moving the selection when no row is selectable, so
@@ -246,8 +211,6 @@ func (l *Library) edit(row int) {
 	l.status.SetCurrentOption(max(slices.Index(statuses, e.Status), 0))
 	l.form.SetTitle(" Edit progress: " + tview.Escape(e.Title) + " ")
 	l.form.SetFocus(0)
-	l.chosen = e.MangaID
-	l.render()
 	l.showForm(true)
 	l.deps.Focus(l.form)
 }
@@ -278,6 +241,6 @@ func (l *Library) save() {
 		l.model.Upsert(e)
 		l.render()
 		showInfo(l.msg, fmt.Sprintf("Saved: chapter %d, %s (version %d)", e.CurrentChapter, e.Status, e.Version))
-		l.leaveForm()
+		l.closeForm()
 	})
 }

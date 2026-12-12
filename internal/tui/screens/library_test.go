@@ -22,13 +22,7 @@ func TestLibraryEditFormShowsOnlyWhileEditing(t *testing.T) {
 	if text := draw(t, lib.Root()); strings.Contains(text, "Edit progress") {
 		t.Fatalf("edit form shown before a row was chosen; screen:\n%s", text)
 	}
-	if colorOf(t, lib.Root(), "One Piece") == tcell.ColorGreen {
-		t.Fatal("row green before it is edited")
-	}
 	press(table, tcell.KeyEnter)
-	if c := colorOf(t, lib.Root(), "One Piece"); c != tcell.ColorGreen {
-		t.Fatalf("edited row color = %v, want green", c)
-	}
 	text := draw(t, lib.Root())
 	for _, label := range []string{"Edit progress: One Piece", "Chapter", "Status", "Save", "Cancel"} {
 		if !strings.Contains(text, label) {
@@ -44,9 +38,7 @@ func TestLibraryEditFormShowsOnlyWhileEditing(t *testing.T) {
 	if text := draw(t, lib.Root()); strings.Contains(text, "Edit progress") {
 		t.Fatalf("edit form still shown after Esc; screen:\n%s", text)
 	}
-	if colorOf(t, lib.Root(), "One Piece") == tcell.ColorGreen {
-		t.Fatal("row still green after cancelling")
-	}
+
 }
 
 // uiQueue stands in for the UI goroutine: Dispatch queues f, and the test
@@ -183,7 +175,7 @@ func TestLibraryIsBoxedLikeTheOtherScreens(t *testing.T) {
 	}
 }
 
-func TestLibrarySavedRowStaysGreenAndSelectionWraps(t *testing.T) {
+func TestLibrarySaveClosesTheFormAndSelectionWraps(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method == http.MethodGet {
 			_, _ = io.WriteString(w, `{"entries":[
@@ -215,7 +207,7 @@ func TestLibrarySavedRowStaysGreenAndSelectionWraps(t *testing.T) {
 	}
 	press(table, tcell.KeyDown)
 
-	// Edit One Piece and save: the row stays green afterwards.
+	// Edit One Piece and save: the form closes.
 	press(table, tcell.KeyEnter)
 	form := focused
 	var item tview.Primitive
@@ -228,14 +220,8 @@ func TestLibrarySavedRowStaysGreenAndSelectionWraps(t *testing.T) {
 	if text := draw(t, lib.Root()); !strings.Contains(text, "Saved: chapter 6") || strings.Contains(text, "Edit progress") {
 		t.Fatalf("save did not finish and close the form; screen:\n%s", text)
 	}
-	// Back in the list with the saved row selected: a green bar.
-	table.Focus(func(tview.Primitive) {})
-	if bg := backgroundOf(t, lib.Root(), "One Piece"); bg != tcell.ColorGreen {
-		t.Fatalf("selected saved row background = %v, want a green bar", bg)
-	}
-	// With the cursor elsewhere it is green text.
-	table.Blur()
-	if c := colorOf(t, lib.Root(), "One Piece"); c != tcell.ColorGreen {
-		t.Fatalf("saved row color without the cursor = %v, want green", c)
+	// Back in the list, the saved row keeps the white bar.
+	if bg, plain := backgroundOf(t, lib.Root(), "One Piece"), backgroundOf(t, lib.Root(), "Berserk"); bg == plain || bg == tcell.ColorGreen {
+		t.Fatalf("saved row background = %v, want the white bar", bg)
 	}
 }
