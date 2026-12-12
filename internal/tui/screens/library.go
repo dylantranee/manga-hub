@@ -92,7 +92,7 @@ func (l *Library) closeForm() {
 }
 
 func (l *Library) Name() string          { return tui.ScreenLibrary }
-func (l *Library) Root() tview.Primitive { return l.root }
+func (l *Library) Root() tview.Primitive { return collapsingFlex{l.root, l.msg} }
 
 func (l *Library) OnShow() {
 	l.deps.Focus(l.table)
@@ -137,11 +137,21 @@ func (l *Library) Reset() {
 
 // ApplyEvent shows a progress change from another session if its version is
 // newer than the shown one. Call it on the UI goroutine (via Dispatch).
+// title is the shown title of the entry with mangaID, or the ID itself.
+func (l *Library) title(mangaID string) string {
+	for _, e := range l.model.Entries() {
+		if e.MangaID == mangaID {
+			return titleOr(e.Title, mangaID)
+		}
+	}
+	return mangaID
+}
+
 func (l *Library) ApplyEvent(ev syncclient.Event) {
 	switch l.model.ApplyEvent(ev) {
 	case libraryview.Applied:
 		l.render()
-		showInfo(l.msg, fmt.Sprintf("Synced from another session: %s chapter %d (%s)", ev.MangaID, ev.Chapter, ev.Status))
+		showInfo(l.msg, fmt.Sprintf("Synced from another session: %s, chapter %d, %s.", l.title(ev.MangaID), ev.Chapter, ev.Status))
 	case libraryview.Unknown:
 		l.reload()
 	case libraryview.Stale:

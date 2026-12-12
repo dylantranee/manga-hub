@@ -79,7 +79,7 @@ Restart TUI A, which was terminated in Act 3, and log in again as alice before o
 | Row | Do | Point out | Concept |
 |---|---|---|---|
 | F07-4 | Ctrl+C in T0. In A, open One Piece | Still loads, `X-Cache: MISS`; T2 logs cache warnings. Redis is only a copy. Restart `redis-server`. *Optional* (Redis) | Source of truth |
-| F02-6, F06-6 | Ctrl+C in T1. In A, F2, search `one` | Within about 2s: "catalog service unavailable, try again" (503). Every catalog call carries a `GRPC_TIMEOUT` deadline, so a stopped service is a controlled error, not a hang. The TUI stays usable | Deadlines/errors |
+| F02-6, F06-6 | Ctrl+C in T1. In A, F2, search `one` | Within about 2s: "The catalog is unavailable. Try again." (the backend answers 503 `catalog_unavailable`). Every catalog call carries a `GRPC_TIMEOUT` deadline, so a stopped service is a controlled error, not a hang. The TUI stays usable | Deadlines/errors |
 | F06-8 | Restart T1 (`go run ./cmd/catalog`), search again | Results within about a second; the gRPC client reconnects with no backend restart | Deadlines/errors |
 | F01-8 | Ctrl+C in T2, restart it. In A, F10, log in as `alice`, F3 | Login works and One Piece is still at chapter 25: accounts and libraries are in the backend SQLite | Persistence |
 | X-1 | (shown throughout) | Every screen is reachable by keyboard, and the help line at the bottom of each screen names its keys | |

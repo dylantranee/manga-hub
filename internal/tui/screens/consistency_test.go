@@ -16,6 +16,7 @@ import (
 	"github.com/dylantranee/manga-hub/internal/tui"
 	"github.com/dylantranee/manga-hub/internal/tui/api"
 	"github.com/dylantranee/manga-hub/internal/tui/screens"
+	"github.com/dylantranee/manga-hub/internal/tui/syncclient"
 )
 
 func noop(tview.Primitive) {}
@@ -272,5 +273,91 @@ func TestLoginHelpLineAndGreenRegisterSuccess(t *testing.T) {
 	}
 	if c := colorOf(t, login.Root(), "✓ Account"); c != tcell.ColorGreen {
 		t.Fatalf("register success color = %v, want green", c)
+	}
+}
+
+func TestBackendErrorsShowAsSentences(t *testing.T) {
+	for _, tc := range []struct {
+		status int
+		code   string
+		msg    string
+		want   string
+	}{
+		{http.StatusUnauthorized, "invalid_credentials", "invalid username or password", "Wrong username or password."},
+		{http.StatusConflict, "username_taken", "username is already taken", "That username is taken."},
+		{http.StatusBadRequest, "invalid_input", "username must be 1 to 32 characters; password at least 8 characters and at most 72 bytes", "Username: 1 to 32 characters. Password: at least 8 characters."},
+		{http.StatusBadRequest, "some_new_code", "something went wrong", "Something went wrong."},
+	} {
+		t.Run(tc.code, func(t *testing.T) {
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, `{"error":{"code":"`+tc.code+`","message":"`+tc.msg+`"}}`)
+			}))
+			t.Cleanup(srv.Close)
+			ui := make(uiQueue, 1)
+			var focused tview.Primitive
+			login := screens.NewLogin(screens.Deps{
+				API: api.New(srv.URL, tui.NewSession(), 5*time.Second), Dispatch: ui, Guard: &tui.Guard{},
+				Log:   slog.New(slog.NewTextHandler(io.Discard, nil)),
+				Focus: func(p tview.Primitive) { focused = p },
+			})
+			login.OnShow()
+			focused.Focus(func(p tview.Primitive) { focused = p })
+			typeText(focused, "alice")
+			press(focused, tcell.KeyTab)
+			typeText(focused, "secret123")
+			press(focused, tcell.KeyTab) // Login button
+			press(focused, tcell.KeyEnter)
+			ui.next(t)
+			if text := draw(t, login.Root()); !strings.Contains(text, tc.want) {
+				t.Fatalf("want %q; screen:\n%s", tc.want, text)
+			}
+		})
+	}
+}
+
+func TestDetailsSaysWhichMangaIsAlreadyInTheLibrary(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusConflict)
+			_, _ = io.WriteString(w, `{"error":{"code":"already_in_library","message":"manga already in library"}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"manga":{"id":"one-piece","title":"One Piece","author":"Eiichiro Oda","total_chapters":1200}}`)
+	}))
+	t.Cleanup(srv.Close)
+	ui := make(uiQueue, 1)
+	var focused tview.Primitive
+	v := screens.NewDetails(screens.Deps{
+		API: api.New(srv.URL, tui.NewSession(), 5*time.Second), Dispatch: ui, Guard: &tui.Guard{},
+		Focus: func(p tview.Primitive) { focused = p },
+	})
+	v.Open("one-piece")
+	v.OnShow()
+	ui.next(t)
+	typeText(focused, "a")
+	ui.next(t)
+	if text := draw(t, v.Root()); !strings.Contains(text, "One Piece is already in your library.") {
+		t.Fatalf("duplicate add message not drawn; screen:\n%s", text)
+	}
+}
+
+func TestLibrarySyncLineUsesTheTitleAndEmptyMessageLeavesNoGap(t *testing.T) {
+	lib, _ := showLibrary(t, `[{"manga_id":"one-piece","title":"One Piece","status":"reading","current_chapter":5,"total_chapters":1200,"version":1}]`)
+	lines := strings.Split(draw(t, lib.Root()), "\n")
+	// With no message, the Entries box ends right above the help line.
+	help := -1
+	for i, line := range lines {
+		if strings.Contains(line, "Enter Edit selected") {
+			help = i
+		}
+	}
+	if help < 1 || !strings.Contains(lines[help-1], "└") {
+		t.Fatalf("gap between the table and the help line:\n%s\n%s", lines[help-1], lines[help])
+	}
+	lib.ApplyEvent(syncclient.Event{MangaID: "one-piece", Chapter: 6, Status: "reading", Version: 2})
+	text := draw(t, lib.Root())
+	if !strings.Contains(text, "Synced from another session: One Piece, chapter 6, reading.") {
+		t.Fatalf("sync line not drawn with the title; screen:\n%s", text)
 	}
 }

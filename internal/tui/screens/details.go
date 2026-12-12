@@ -2,6 +2,7 @@ package screens
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -21,6 +22,7 @@ type Details struct {
 	cache  *tview.TextView
 	msg    *tview.TextView
 	id     string
+	title  string // of the loaded manga, for messages
 	loaded bool
 	seq    int
 }
@@ -85,6 +87,7 @@ func (v *Details) OnShow() {
 			return
 		}
 		v.loaded = true
+		v.title = r.m.Title
 		v.body.SetText(render(r.m))
 		if r.cache != "" {
 			v.cache.SetText("X-Cache: " + r.cache)
@@ -113,6 +116,11 @@ func (v *Details) add() {
 	async(v.deps, func(ctx context.Context) (api.Entry, error) {
 		return v.deps.API.AddToLibrary(ctx, id, "")
 	}, func(e api.Entry, err error) {
+		var apiErr *api.Error
+		if errors.As(err, &apiErr) && apiErr.Code == "already_in_library" {
+			showError(v.msg, errors.New(titleOr(v.title, id)+" is already in your library."))
+			return
+		}
 		if err != nil {
 			v.deps.fail(v.msg, err)
 			return

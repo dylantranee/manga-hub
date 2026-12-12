@@ -31,7 +31,7 @@ func TestLibraryEditFormShowsOnlyWhileEditing(t *testing.T) {
 	}
 	// Esc in the form cancels and the form goes away again. The form is the
 	// second item of the screen's layout; give it real focus first.
-	form := lib.Root().(*tview.Flex).GetItem(1)
+	form := lib.Root().(interface{ GetItem(int) tview.Primitive }).GetItem(1)
 	var item tview.Primitive
 	form.Focus(func(p tview.Primitive) { item = p; p.Focus(func(tview.Primitive) {}) })
 	press(item, tcell.KeyEscape)
