@@ -53,6 +53,7 @@ type Screen struct {
 	catalog    *tview.TextView
 	connection *tview.TextView
 	room       *tview.TextView
+	members    *tview.TextView
 	history    *tview.TextView
 	draft      *tview.InputField
 	feedback   *tview.TextView
@@ -71,6 +72,10 @@ type Screen struct {
 	localErr  string
 	rendered  string
 	focusLast tview.Primitive
+	// joined is the room marked in the list; joinFocus is the RoomGen whose
+	// confirmed join already moved focus to the message box.
+	joined    string
+	joinFocus uint64
 }
 
 // New creates the widgets and connects their worker lifetime to login hooks.
@@ -219,6 +224,7 @@ func (s *Screen) resetView(run *loginRun) {
 	s.cancelCatalogSearch()
 	s.viewRun = run
 	s.roomGen = 0
+	s.joined, s.joinFocus = "", 0
 	s.loaded = false
 	s.localErr = ""
 	s.follow = true

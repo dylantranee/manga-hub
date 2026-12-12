@@ -59,7 +59,7 @@ func TestF4ChatViewportAndDraftWhileReadingOlderMessages(t *testing.T) {
 	ui.key(tcell.KeyEnter)
 	ui.see(t, "# General")
 	read(t, bob)
-	ui.key(tcell.KeyBacktab)
+	// A confirmed join moves focus to the message box.
 	ui.typeText("draft survives scrolling")
 	ui.see(t, "draft survives scrolling")
 

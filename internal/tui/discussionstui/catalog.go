@@ -16,6 +16,9 @@ import (
 
 const general = "general"
 
+// firstRoomRow is General's row, below the COMMUNITY heading.
+const firstRoomRow = 1
+
 // roomPageSize is how many manga rooms one search shows. The search asks for
 // one more so the screen knows when results were cut off.
 const roomPageSize = 20
@@ -71,6 +74,10 @@ func (s *Screen) search() {
 			}
 			s.cancelCatalogSearch()
 			s.applySearch(found, err)
+			// Results take the focus from the search box so ↑/↓ pick a room.
+			if s.query.HasFocus() {
+				s.focus(s.rooms)
+			}
 		})
 	})
 }
@@ -130,18 +137,28 @@ func (s *Screen) renderRooms(manga []roomChoice) {
 		s.rooms.SetCell(row, 0, tview.NewTableCell(label).SetSelectable(false).SetTextColor(tcell.ColorYellow))
 	}
 	heading(0, "COMMUNITY")
-	s.rooms.SetCell(1, 0, tview.NewTableCell("General"))
 	heading(2, "MANGA DISCUSSIONS")
-	selected = 1
+	selected = firstRoomRow
 	for i, choice := range manga {
 		row := i + 3
 		s.rows[row] = choice
-		s.rooms.SetCell(row, 0, tview.NewTableCell(tview.Escape(choice.title)))
 		if choice.id == previous {
 			selected = row
 		}
 	}
+	s.paintRooms()
 	s.rooms.Select(selected, 0)
+}
+
+// paintRooms writes each room's cell and marks the joined room.
+func (s *Screen) paintRooms() {
+	for row, choice := range s.rows {
+		cell := tview.NewTableCell(tview.Escape(choice.title))
+		if choice.id == s.joined {
+			cell.SetText(tview.Escape(choice.title) + " (joined)").SetTextColor(tcell.ColorGreen)
+		}
+		s.rooms.SetCell(row, 0, cell)
+	}
 }
 
 func (s *Screen) title(id string) string {

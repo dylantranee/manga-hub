@@ -32,6 +32,22 @@ func (s *Screen) build() {
 			s.search()
 		}
 	})
+	// Down leaves the search box for the list, and Up from the list's first
+	// room returns to it, as on the Browser screen.
+	s.query.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
+		if ev.Key() == tcell.KeyDown {
+			s.focus(s.rooms)
+			return nil
+		}
+		return ev
+	})
+	s.rooms.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
+		if row, _ := s.rooms.GetSelection(); ev.Key() == tcell.KeyUp && row == firstRoomRow {
+			s.focus(s.query)
+			return nil
+		}
+		return ev
+	})
 	s.catalog = tview.NewTextView()
 	left := tview.NewFlex().SetDirection(tview.FlexRow)
 	left.SetBorder(true).SetTitle(" Rooms ")
@@ -51,21 +67,24 @@ func (s *Screen) build() {
 	})
 	right := tview.NewFlex().SetDirection(tview.FlexRow)
 	right.SetBorder(true).SetTitle(" Chat ")
+	s.members = tview.NewTextView()
 	right.AddItem(s.room, 1, 0, false).
+		AddItem(s.members, 1, 0, false).
 		AddItem(s.history, 0, 1, true).
 		AddItem(s.feedback, 1, 0, false).
 		AddItem(s.draft, 1, 0, false)
 
 	panels := tview.NewFlex().AddItem(left, 0, 1, true).AddItem(right, 0, 2, false)
 	help := tview.NewTextView().SetDynamicColors(true).
-		SetText("[yellow]Tab/Shift+Tab[-] Focus  [yellow]Enter[-] Search/Join/Send  [yellow]Ctrl+L[-] Leave  [yellow]PgUp/PgDn[-] Scroll  [yellow]End[-] Latest")
+		SetText("[yellow]↑/↓[-] Move  [yellow]Tab/Shift+Tab[-] Focus  [yellow]Enter[-] Search/Join/Send  [yellow]Ctrl+L[-] Leave  [yellow]PgUp/PgDn[-] Scroll  [yellow]End[-] Latest")
 	s.root = tview.NewFlex().SetDirection(tview.FlexRow).
 		AddItem(s.connection, 1, 0, false).
 		AddItem(panels, 0, 1, true).
 		AddItem(help, 1, 0, false)
 	s.root.SetBorder(true).SetTitle(" Live Discussion ")
 	s.root.SetInputCapture(s.handleKey)
-	s.focusable = []tview.Primitive{s.rooms, s.query, s.history, s.draft}
+	// Tab follows the screen: search box, room list, chat, message.
+	s.focusable = []tview.Primitive{s.query, s.rooms, s.history, s.draft}
 }
 
 func (s *Screen) render(snap discussionclient.Snapshot) {
@@ -89,7 +108,36 @@ func (s *Screen) render(snap discussionclient.Snapshot) {
 		room = "Leaving " + s.title(st.Room) + "…"
 	}
 	s.room.SetText(displayText(room))
+	members := ""
+	if st.Membership == discussionclient.Joined && snap.Members != nil {
+		names := make([]string, len(snap.Members))
+		for i, name := range snap.Members {
+			names[i] = displayText(name)
+		}
+		members = "In room: " + strings.Join(names, ", ")
+	}
+	s.members.SetText(members)
 	s.draft.SetDisabled(st.Membership != discussionclient.Joined)
+
+	joined := ""
+	if st.Membership == discussionclient.Joined {
+		joined = st.Room
+	}
+	if joined != s.joined {
+		s.joined = joined
+		s.paintRooms()
+	}
+	// Focus follows the task: a confirmed join started from the list moves
+	// to the message box, and leaving moves from the chat back to the list.
+	if st.Membership == discussionclient.Joined && st.RoomGen != s.joinFocus {
+		s.joinFocus = st.RoomGen
+		if s.rooms.HasFocus() {
+			s.focus(s.draft)
+		}
+	}
+	if st.Membership == discussionclient.NoRoom && (s.draft.HasFocus() || s.history.HasFocus()) {
+		s.focus(s.rooms)
+	}
 	s.renderFeedback(st)
 	s.renderHistory(snap.Events)
 }
@@ -118,16 +166,6 @@ func (s *Screen) renderHistory(events []discussionclient.Event) {
 			fmt.Fprintf(&out, "[gray]%s %s: %s[-]", tview.Escape("["+stamp(ev.Unix, now)+"]"), user, tview.Escape(displayText(ev.Text)))
 		case "joined", "left":
 			fmt.Fprintf(&out, "[yellow]-- %s %s the room --[-]", user, ev.Type)
-		case "members":
-			if len(ev.Users) == 0 {
-				out.WriteString("[yellow]-- No one else is here --[-]")
-				break
-			}
-			names := make([]string, len(ev.Users))
-			for i, name := range ev.Users {
-				names[i] = tview.Escape(displayText(name))
-			}
-			fmt.Fprintf(&out, "[yellow]-- Already here: %s --[-]", strings.Join(names, ", "))
 		}
 	}
 	text := out.String()

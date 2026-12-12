@@ -262,7 +262,18 @@ func transmit(t *testing.T, conn *websocket.Conn, kind, room, text string) {
 	check(t, conn.WriteJSON(map[string]string{"type": kind, "room": room, "text": text}))
 }
 
+// read returns the next event other than members, which every join and
+// leave sends to the whole room.
 func read(t *testing.T, conn *websocket.Conn) map[string]any {
+	t.Helper()
+	for {
+		if msg := readRaw(t, conn); msg["type"] != "members" {
+			return msg
+		}
+	}
+}
+
+func readRaw(t *testing.T, conn *websocket.Conn) map[string]any {
 	t.Helper()
 	check(t, conn.SetReadDeadline(time.Now().Add(uiWait)))
 	var msg map[string]any
@@ -275,7 +286,7 @@ func read(t *testing.T, conn *websocket.Conn) map[string]any {
 func enter(t *testing.T, conn *websocket.Conn, room string) {
 	t.Helper()
 	transmit(t, conn, "join", room, "")
-	for read(t, conn)["type"] != "members" {
+	for readRaw(t, conn)["type"] != "members" {
 	}
 }
 
@@ -314,7 +325,7 @@ func TestF4CatalogSearchAndGeneralDuringFailure(t *testing.T) {
 	if strings.Contains(page, "Reserved collision") || strings.Contains(page, "Invalid ID") || ui.screen.WSState().Room != "general" {
 		t.Fatal("catalog collision, invalid ID or search changed the current room")
 	}
-	ui.key(tcell.KeyBacktab)
+	// Results move focus from the search box to the room list.
 	ui.key(tcell.KeyDown)
 	ui.key(tcell.KeyEnter)
 	ui.see(t, "# One Piece")
@@ -336,7 +347,6 @@ func TestF4ChatWhileTypingNavigationAndDraftIsolation(t *testing.T) {
 	ui.key(tcell.KeyEnter)
 	ui.see(t, "# General")
 	read(t, bob)
-	ui.key(tcell.KeyBacktab)
 	ui.typeText("partial draft")
 	ui.see(t, "partial draft")
 	transmit(t, bob, "chat", "general", "Incoming [red] Café Việt")
@@ -364,7 +374,7 @@ func TestF4ChatWhileTypingNavigationAndDraftIsolation(t *testing.T) {
 	}
 	ui.typeText("   ")
 	ui.key(tcell.KeyEnter)
-	ui.see(t, "message must contain text")
+	ui.see(t, "Type a message first.")
 	ui.typeText("kept after rejection")
 	ui.key(tcell.KeyEnter)
 	if msg := read(t, bob); msg["text"] != "   kept after rejection" {
@@ -377,10 +387,10 @@ func TestF4ChatWhileTypingNavigationAndDraftIsolation(t *testing.T) {
 	if got = ui.visible(); strings.Contains(got, "old room draft") || strings.Contains(got, "alice: partial draft") {
 		t.Fatal("leave retained a draft or room history")
 	}
-	ui.key(tcell.KeyTab)
+	// Leaving moves focus back to the room list.
 	ui.key(tcell.KeyEnter)
-	// Rejoining replays the room's history from the server, then who is here.
-	got = ui.see(t, "Already here: bob")
+	// Rejoining replays the room's history from the server.
+	got = ui.see(t, "In room: alice, bob")
 	if !strings.Contains(got, "bob: while hidden") {
 		t.Fatalf("rejoining did not replay earlier chat: %s", got)
 	}
@@ -435,7 +445,8 @@ func TestF4RedrawCoalescingTimestampAndStaleLogin(t *testing.T) {
 		}
 	})
 	calls := ui.updates.calls.Load()
-	stamp := time.Date(2026, 12, 11, 20, 15, 0, 0, time.Local).Unix()
+	now := time.Now()
+	stamp := time.Date(now.Year(), now.Month(), now.Day(), 20, 15, 0, 0, time.Local).Unix()
 	for i := range 20 {
 		write(map[string]any{
 			"type": "chat", "room": "general", "user": "b[red]ob", "ts": stamp,
@@ -448,6 +459,12 @@ func TestF4RedrawCoalescingTimestampAndStaleLogin(t *testing.T) {
 	}
 	close(unfreeze)
 	ui.see(t, "[20:15] b[red]ob: burst 19 controlled")
+	// Messages from an earlier day also show their date.
+	write(map[string]any{
+		"type": "chat", "room": "general", "user": "bob", "text": "from the past",
+		"ts": time.Date(2025, 3, 4, 9, 5, 0, 0, time.Local).Unix(),
+	})
+	ui.see(t, "[Mar 4 09:05] bob: from the past")
 	ui.key(tcell.KeyPgUp)
 	ui.key(tcell.KeyEnd)
 
@@ -526,7 +543,6 @@ func TestF4ReconnectClearsDraftAndRequiresJoin(t *testing.T) {
 	}
 	check(t, first.WriteJSON(map[string]any{"type": "joined", "room": "general", "user": "alice"}))
 	ui.see(t, "# General")
-	ui.key(tcell.KeyBacktab)
 	ui.typeText("old socket draft")
 	ui.see(t, "old socket draft")
 	check(t, first.Close())
@@ -537,7 +553,6 @@ func TestF4ReconnectClearsDraftAndRequiresJoin(t *testing.T) {
 	if strings.Contains(got, "old socket draft") || strings.Contains(got, "alice joined") {
 		t.Fatal("replacement socket kept the old draft or membership events")
 	}
-	ui.key(tcell.KeyTab)
 	ui.key(tcell.KeyEnter)
 	if msg := read(t, second); msg["type"] != "join" || msg["room"] != "general" {
 		t.Fatalf("new socket did not start with explicit join: %+v", msg)
@@ -572,7 +587,7 @@ func TestF4JoinShowsEarlierChatAndWhoIsHere(t *testing.T) {
 	ui.key(tcell.KeyF4)
 	ui.see(t, "WS: Connected")
 	ui.key(tcell.KeyEnter)
-	ui.see(t, "No one else is here")
+	ui.see(t, "In room: alice")
 	ui.key(tcell.KeyCtrlL)
 	ui.see(t, "Choose a room and press Enter")
 
@@ -581,8 +596,76 @@ func TestF4JoinShowsEarlierChatAndWhoIsHere(t *testing.T) {
 	transmit(t, bob, "chat", "general", "said before alice")
 	read(t, bob)
 	ui.key(tcell.KeyEnter)
-	got := ui.see(t, "Already here: bob")
+	got := ui.see(t, "In room: alice, bob")
 	if !strings.Contains(got, "bob: said before alice") {
 		t.Fatalf("earlier chat missing after join: %s", got)
 	}
+}
+
+func TestF4KeyboardFlowMemberLineAndJoinedMarker(t *testing.T) {
+	httpURL, wsURL, tokens := fixture(t, func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"manga": []api.Manga{{ID: "one-piece", Title: "One Piece"}}})
+	})
+	ui := makeTerminal(t, httpURL, wsURL)
+	ui.login(t, tokens, "alice")
+	ui.key(tcell.KeyF4)
+	ui.see(t, "WS: Connected")
+	ui.see(t, "1 manga rooms")
+	ui.see(t, "↑/↓ Move")
+
+	// Up from General enters the search box; Enter there hands focus back
+	// to the results, so Down then Enter joins the first manga room.
+	ui.key(tcell.KeyUp)
+	ui.typeText("piece")
+	ui.see(t, "Search: piece")
+	ui.key(tcell.KeyEnter)
+	ui.see(t, "1 manga rooms")
+	ui.key(tcell.KeyDown)
+	ui.key(tcell.KeyEnter)
+	got := ui.see(t, "# One Piece")
+	ui.see(t, "One Piece (joined)")
+	if strings.Contains(got, "General (joined)") {
+		t.Fatal("General marked while in One Piece")
+	}
+
+	// The confirmed join put focus in the message box.
+	ui.typeText("typed after join")
+	ui.see(t, "Message: typed after join")
+	ui.key(tcell.KeyEnter)
+	ui.see(t, "alice: typed after join")
+
+	// Tab from the message box wraps to the search box, then Down reaches
+	// the list and Up on One Piece moves to General.
+	ui.key(tcell.KeyTab)
+	ui.typeText("x")
+	ui.see(t, "Search: piecex")
+	ui.key(tcell.KeyDown)
+	ui.key(tcell.KeyUp)
+	ui.key(tcell.KeyEnter)
+	ui.see(t, "# General")
+	got = ui.see(t, "General (joined)")
+	if strings.Contains(got, "One Piece (joined)") {
+		t.Fatal("old room still marked after switching")
+	}
+
+	// The member line follows the room live.
+	ui.see(t, "In room: alice")
+	bob := peer(t, wsURL, issue(t, tokens, "bob"))
+	enter(t, bob, "general")
+	ui.see(t, "In room: alice, bob")
+	transmit(t, bob, "leave", "general", "")
+	read(t, bob)
+	until(t, "member line without bob", func() bool {
+		v := ui.visible()
+		return strings.Contains(v, "In room: alice") && !strings.Contains(v, "In room: alice, bob")
+	})
+
+	// Leaving moves focus to the list, so Enter rejoins at once.
+	ui.key(tcell.KeyCtrlL)
+	ui.see(t, "Choose a room and press Enter")
+	if strings.Contains(ui.visible(), "(joined)") || strings.Contains(ui.visible(), "In room:") {
+		t.Fatal("joined marker or member line kept after leaving")
+	}
+	ui.key(tcell.KeyEnter)
+	ui.see(t, "General (joined)")
 }
