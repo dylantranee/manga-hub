@@ -36,12 +36,13 @@ func TestK03JoinShowsHistoryAndLiveMembers(t *testing.T) {
 	await(t, alice, func(s Snapshot) bool { return reflect.DeepEqual(s.Members, []string{"alice", "bob"}) })
 	must(t, bob.Leave())
 	gone := await(t, alice, func(s Snapshot) bool { return reflect.DeepEqual(s.Members, []string{"alice"}) })
-	// alice saw: nobody else, her chat, bob joined, bob left, nobody else again.
+	// alice saw: nobody else, her chat, bob joined, bob left. The member list
+	// changed too, but only the first list after joining is written.
 	var kinds []string
 	for _, ev := range gone.Events {
 		kinds = append(kinds, ev.Type+":"+ev.User+strings.Join(ev.Users, ","))
 	}
-	if want := []string{"present:", "chat:alice", "joined:bob", "left:bob", "present:"}; !reflect.DeepEqual(kinds, want) {
+	if want := []string{"present:", "chat:alice", "joined:bob", "left:bob"}; !reflect.DeepEqual(kinds, want) {
 		t.Fatalf("alice's buffer = %v, want %v", kinds, want)
 	}
 	if left := await(t, bob, func(s Snapshot) bool { return s.State.Membership == NoRoom }); left.Members != nil {

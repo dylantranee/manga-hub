@@ -178,6 +178,19 @@ func (ui *terminal) do(t *testing.T, f func()) {
 	waitValue(t, done)
 }
 
+// connected waits until F4 is connected and has drawn that state: the status
+// line is empty while the connection is healthy.
+func (ui *terminal) connected(t *testing.T) {
+	t.Helper()
+	until(t, "WebSocket connected", func() bool {
+		return ui.screen.WSState().Connection == discussionclient.Connected
+	})
+	ui.do(t, func() {})
+	if strings.Contains(ui.visible(), "WS:") {
+		t.Fatalf("status line shown while connected: %s", ui.visible())
+	}
+}
+
 func (ui *terminal) visible() string {
 	return ui.sim.frame.Load().(string)
 }
@@ -345,7 +358,7 @@ func TestF4CatalogSearchAndGeneralDuringFailure(t *testing.T) {
 		t.Fatalf("initial search: %q", q)
 	}
 	ui.see(t, "Catalog unavailable")
-	ui.see(t, "WS: Connected")
+	ui.connected(t)
 	ui.key(tcell.KeyEnter)
 	ui.see(t, "# General")
 	ui.key(tcell.KeyTab)
@@ -376,7 +389,7 @@ func TestF4ChatWhileTypingNavigationAndDraftIsolation(t *testing.T) {
 	ui := makeTerminal(t, httpURL, wsURL)
 	ui.login(t, tokens, "alice")
 	ui.key(tcell.KeyF4)
-	ui.see(t, "WS: Connected")
+	ui.connected(t)
 	ui.key(tcell.KeyEnter)
 	ui.see(t, "# General")
 	read(t, bob)
@@ -454,7 +467,7 @@ func TestF4RedrawCoalescingTimestampAndStaleLogin(t *testing.T) {
 	p := waitValue(t, upgraded)
 	t.Cleanup(func() { p.Close() })
 	ui.key(tcell.KeyF4)
-	ui.see(t, "WS: Connected")
+	ui.connected(t)
 	ui.key(tcell.KeyEnter)
 	read(t, p)
 	write := func(event any) {
@@ -540,7 +553,7 @@ func TestF4LogoutCancelsCatalogSearch(t *testing.T) {
 	ui := makeTerminal(t, httpURL, wsURL)
 	ui.login(t, tokens, "alice")
 	ui.key(tcell.KeyF4)
-	ui.see(t, "WS: Connected")
+	ui.connected(t)
 	waitValue(t, entered)
 	ui.key(tcell.KeyF10)
 	ui.see(t, "Login screen")
@@ -569,7 +582,7 @@ func TestF4ReconnectClearsDraftAndRequiresJoin(t *testing.T) {
 	first := waitValue(t, upgraded)
 	t.Cleanup(func() { first.Close() })
 	ui.key(tcell.KeyF4)
-	ui.see(t, "WS: Connected")
+	ui.connected(t)
 	ui.key(tcell.KeyEnter)
 	if msg := read(t, first); msg["type"] != "join" {
 		t.Fatalf("initial command = %+v", msg)
@@ -581,7 +594,7 @@ func TestF4ReconnectClearsDraftAndRequiresJoin(t *testing.T) {
 	check(t, first.Close())
 	second := waitValue(t, upgraded)
 	t.Cleanup(func() { second.Close() })
-	ui.see(t, "WS: Connected")
+	ui.connected(t)
 	got := ui.see(t, "Choose a room and press Enter")
 	if strings.Contains(got, "old socket draft") || strings.Contains(got, "alice joined") {
 		t.Fatal("replacement socket kept the old draft or membership events")
@@ -618,7 +631,7 @@ func TestF4JoinShowsEarlierChatAndWhoIsHere(t *testing.T) {
 	ui := makeTerminal(t, httpURL, wsURL)
 	ui.login(t, tokens, "alice")
 	ui.key(tcell.KeyF4)
-	ui.see(t, "WS: Connected")
+	ui.connected(t)
 	ui.key(tcell.KeyEnter)
 	ui.see(t, "No one else is here")
 	ui.key(tcell.KeyCtrlL)
@@ -642,7 +655,7 @@ func TestF4KeyboardFlowPresenceLinesAndJoinedRoom(t *testing.T) {
 	ui := makeTerminal(t, httpURL, wsURL)
 	ui.login(t, tokens, "alice")
 	ui.key(tcell.KeyF4)
-	ui.see(t, "WS: Connected")
+	ui.connected(t)
 	ui.see(t, "1 manga rooms")
 	ui.see(t, "↑/↓ Move")
 
@@ -689,11 +702,11 @@ func TestF4KeyboardFlowPresenceLinesAndJoinedRoom(t *testing.T) {
 	ui.see(t, "bob joined the room")
 	transmit(t, bob, "leave", "general", "")
 	read(t, bob)
-	until(t, "room empty again", func() bool {
-		v := ui.visible()
-		left := strings.Index(v, "bob left the room")
-		return left >= 0 && strings.Contains(v[left:], "No one else is here")
-	})
+	got = ui.see(t, "bob left the room")
+	// The presence line is written once, on joining, not again on leaves.
+	if left := strings.Index(got, "bob left the room"); strings.Contains(got[left:], "No one else is here") {
+		t.Fatalf("presence repeated after a leave: %s", got)
+	}
 
 	// Leaving moves focus to the list, so Enter rejoins at once.
 	ui.key(tcell.KeyCtrlL)

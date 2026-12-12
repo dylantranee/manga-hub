@@ -57,8 +57,7 @@ type State struct {
 
 // Event is an entry in the current room's buffer: joined or left (someone
 // else came or went), chat, history (a message sent before this client
-// joined) or present. Present lists the other users when this client joins,
-// and appears empty again when the last of them leaves. Unix is used for
+// joined) or present. Present lists the other users when this client joins. Unix is used for
 // chat and history, Users only for present.
 type Event struct {
 	Type  string

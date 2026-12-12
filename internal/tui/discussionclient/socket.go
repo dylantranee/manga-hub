@@ -292,11 +292,12 @@ func (c *Client) applyResponse(msg response, pending *transition) (bool, error) 
 		s.DeliveryUncertain = false
 		confirmed, changed = true, true
 	case s.Membership == Joined && msg.Room == s.Room && msg.Type == "members":
-		hadOthers := len(c.others(c.members)) > 0
+		// Only the first list after joining is written to the chat; later
+		// changes already show as joined and left lines.
 		first := c.members == nil
 		c.members = slices.Clone(*msg.Users)
-		if others := c.others(c.members); first || (hadOthers && len(others) == 0) {
-			c.appendLocked(Event{Type: "present", Room: msg.Room, Users: others})
+		if first {
+			c.appendLocked(Event{Type: "present", Room: msg.Room, Users: c.others(c.members)})
 		}
 		changed = true
 	case s.Membership == Joined && msg.Room == s.Room:

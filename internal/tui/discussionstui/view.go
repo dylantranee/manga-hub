@@ -87,7 +87,11 @@ func (s *Screen) build() {
 
 func (s *Screen) render(snap discussionclient.Snapshot) {
 	st := snap.State
-	parts := []string{"WS: " + string(st.Connection)}
+	// A healthy connection needs no status line; only problems are shown.
+	var parts []string
+	if st.Connection != discussionclient.Connected {
+		parts = append(parts, "WS: "+string(st.Connection))
+	}
 	if st.Retry {
 		parts = append(parts, "Retrying")
 	}
@@ -148,11 +152,10 @@ func (s *Screen) renderHistory(events []discussionclient.Event) {
 		}
 		user := tview.Escape(displayText(ev.User))
 		switch ev.Type {
-		case "chat":
+		case "chat", "history":
+			// Replayed history looks like live chat; the presence line after
+			// it marks where the replay ends.
 			fmt.Fprintf(&out, "%s %s: %s", tview.Escape("["+stamp(ev.Unix, now)+"]"), user, tview.Escape(displayText(ev.Text)))
-		case "history":
-			// Messages sent before this client joined are dimmed.
-			fmt.Fprintf(&out, "[gray]%s %s: %s[-]", tview.Escape("["+stamp(ev.Unix, now)+"]"), user, tview.Escape(displayText(ev.Text)))
 		case "joined", "left":
 			fmt.Fprintf(&out, "[yellow]-- %s %s the room --[-]", user, ev.Type)
 		case "present":
