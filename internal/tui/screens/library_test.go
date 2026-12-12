@@ -217,8 +217,14 @@ func TestLibrarySaveClosesTheFormAndSelectionWraps(t *testing.T) {
 	form.Focus(func(p tview.Primitive) { item = p; p.Focus(func(tview.Primitive) {}) })
 	press(item, tcell.KeyEnter)
 	ui.next(t)
-	if text := draw(t, lib.Root()); !strings.Contains(text, "Saved: chapter 6") || strings.Contains(text, "Edit progress") {
+	if text := draw(t, lib.Root()); !strings.Contains(text, "✓ Saved One Piece: chapter 6, reading.") || strings.Contains(text, "Edit progress") {
 		t.Fatalf("save did not finish and close the form; screen:\n%s", text)
+	}
+	if c := colorOf(t, lib.Root(), "✓ Saved"); c != tcell.ColorGreen {
+		t.Fatalf("success line color = %v, want green", c)
+	}
+	if strings.Contains(draw(t, lib.Root()), "version") {
+		t.Fatal("success line still shows the version")
 	}
 	// Back in the list, the saved row keeps the white bar.
 	if bg, plain := backgroundOf(t, lib.Root(), "One Piece"), backgroundOf(t, lib.Root(), "Berserk"); bg == plain || bg == tcell.ColorGreen {

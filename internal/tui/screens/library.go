@@ -240,7 +240,7 @@ func (l *Library) save() {
 		}
 		l.model.Upsert(e)
 		l.render()
-		showInfo(l.msg, fmt.Sprintf("Saved: chapter %d, %s (version %d)", e.CurrentChapter, e.Status, e.Version))
+		showSuccess(l.msg, fmt.Sprintf("Saved %s: chapter %d, %s.", titleOr(e.Title, e.MangaID), e.CurrentChapter, e.Status))
 		l.closeForm()
 	})
 }

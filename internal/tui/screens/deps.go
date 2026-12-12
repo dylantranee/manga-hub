@@ -77,6 +77,20 @@ func showInfo(v *tview.TextView, msg string) {
 	v.SetText(tview.Escape(msg))
 }
 
+// showSuccess writes msg to v in green with a check mark, so a finished
+// change stands out as clearly as an error does in red.
+func showSuccess(v *tview.TextView, msg string) {
+	v.SetText("[green]✓ " + tview.Escape(msg) + "[-]")
+}
+
+// titleOr returns title, or id when the backend sent no title.
+func titleOr(title, id string) string {
+	if title == "" {
+		return id
+	}
+	return title
+}
+
 // helpLine shows key/label pairs with the keys in yellow, like the shell's
 // shortcut bar: helpLine("a", "Add", "Esc", "Back").
 func helpLine(pairs ...string) *tview.TextView {

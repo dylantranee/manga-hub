@@ -117,6 +117,6 @@ func (v *Details) add() {
 			v.deps.fail(v.msg, err)
 			return
 		}
-		showInfo(v.msg, fmt.Sprintf("Added to library as %s", e.Status))
+		showSuccess(v.msg, fmt.Sprintf("Added %s to your library as %s.", titleOr(e.Title, e.MangaID), e.Status))
 	})
 }

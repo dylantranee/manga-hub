@@ -163,3 +163,32 @@ func TestBrowserListsTheCatalogOnFirstVisit(t *testing.T) {
 	ui.next(t)
 	<-queries
 }
+
+func TestDetailsAddShowsAGreenSuccessLine(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost {
+			w.WriteHeader(http.StatusCreated)
+			_, _ = io.WriteString(w, `{"entry":{"manga_id":"one-piece","title":"One Piece","status":"plan-to-read","current_chapter":0,"total_chapters":1200,"version":1}}`)
+			return
+		}
+		_, _ = io.WriteString(w, `{"manga":{"id":"one-piece","title":"One Piece","author":"Eiichiro Oda","total_chapters":1200}}`)
+	}))
+	t.Cleanup(srv.Close)
+	ui := make(uiQueue, 1)
+	var focused tview.Primitive
+	v := screens.NewDetails(screens.Deps{
+		API: api.New(srv.URL, tui.NewSession(), 5*time.Second), Dispatch: ui, Guard: &tui.Guard{},
+		Focus: func(p tview.Primitive) { focused = p },
+	})
+	v.Open("one-piece")
+	v.OnShow()
+	ui.next(t)
+	typeText(focused, "a")
+	ui.next(t)
+	if text := draw(t, v.Root()); !strings.Contains(text, "✓ Added One Piece to your library as plan-to-read.") {
+		t.Fatalf("success line not drawn; screen:\n%s", text)
+	}
+	if c := colorOf(t, v.Root(), "✓ Added"); c != tcell.ColorGreen {
+		t.Fatalf("success line color = %v, want green", c)
+	}
+}
