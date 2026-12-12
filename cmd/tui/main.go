@@ -21,6 +21,7 @@ import (
 	"github.com/dylantranee/manga-hub/internal/tui/discussionstui"
 	"github.com/dylantranee/manga-hub/internal/tui/notificationstui"
 	"github.com/dylantranee/manga-hub/internal/tui/screens"
+	"github.com/dylantranee/manga-hub/internal/tui/statusstui"
 	"github.com/dylantranee/manga-hub/internal/tui/syncclient"
 )
 
@@ -174,6 +175,12 @@ func run() (err error) {
 	notifications := notificationstui.New(dispatch, session, cfg.BackendUDPAddr(), log, guard)
 	defer notifications.Close()
 	partner = append(partner, notifications)
+	status := statusstui.New(statusstui.Deps{
+		Session: session, Dispatch: dispatch, Guard: guard,
+		UDPState: notifications.UDPState, WSState: discussion.WSState,
+	})
+	defer status.Close()
+	partner = append(partner, status)
 	// ---- End of partner screens. ----
 
 	for _, sc := range append(own, partner...) {

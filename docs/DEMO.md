@@ -72,7 +72,11 @@ Restart TUI A, which was terminated in Act 3, and log in again as alice before o
 | F05-6 | **Khoi:** type a draft in A while C sends, then send A's draft | The incoming message appears and A keeps the draft and focus | Full-duplex |
 | F05-2 | **Khoi:** B opens F4, searches for One Piece, then selects it and presses Enter. Send in both rooms | B sees only the manga room's messages. Switch B to General: it shows General's earlier chat and "alice and bob are here" | Room isolation |
 | F05-4 | **Khoi:** log out C with F10. In A send a message to General and show the echo. Then press Ctrl+L, rejoin General, and send again | The room shows bob left and A can keep chatting in the same membership. Rejoining replays the room's recent chat from the server | Connection lifecycle |
-| X-4 | **Khoi:** show Connection Status (F6) after K05 lands | TCP, UDP and WebSocket state. Until K05, F4 shows WebSocket problems only; `WSState()` holds the full state | |
+| X-4 | **Khoi:** open F6 after login, use F5 to subscribe, then return to F6. Join General or a manga room through F4 and return to F6 | TCP session, acknowledged UDP subscription, and WebSocket connection plus membership. Updates sample local state every 500 ms while visible. UDP subscription does not guarantee server availability | |
+
+For the F6 fault check, send chat through F4 and open F6 before stopping the backend. Show TCP and WebSocket failures, retry feedback, and the possible delivery-loss warning. UDP continues to show its last local subscription evidence. Restart the backend, show TCP and WebSocket recovery outside a room, then explicitly rejoin through F4. The delivery warning clears after that join. Use F5 to unsubscribe and subscribe again so the restarted server records the current address.
+
+K05 was exercised on the built catalog, backend and TUI through Windows ConPTY on 12 Dec using isolated temporary databases. It covered F6 navigation, subscribe/unsubscribe, General and Berserk membership, backend loss and recovery, delivery uncertainty, F10, relogin, HTTP-triggered expiry, and Ctrl+C exit 0. ConPTY resizing clipped the Windows console output without reflowing the application in this environment. Automated simulated terminals verified F6 at 120×34, 100×18, 80×24 and 60×18, plus smaller clipping cases.
 
 ## Act 5: faults and persistence (Van, about 4 min)
 

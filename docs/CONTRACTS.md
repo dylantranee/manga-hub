@@ -324,3 +324,26 @@ func (g *Guard) Go(f func()) // start every goroutine through it: a panic is log
 - Backend addresses for partner clients come from `config.Config`: `BackendUDPAddr()` (`BACKEND_HOST:<UDP_ADDR port>`) and `BackendWSURL()` (`ws://BACKEND_HOST:<HTTP_ADDR port>/ws`).
 - Registration: Khoi adds his screens in his own PR inside the block marked `// Partner screens (Khoi Nguyen): ...` in `cmd/tui/main.go`. It includes the shared dispatcher, session, config, logger and guard. Discussion also uses the existing API client, focus callback and authenticated HTTP expiration handler. Van Tran approved the `internal/tui/notificationstui` and `internal/tui/discussionstui` imports for K02 and K04. Van Tran owns the rest of `cmd/tui`.
 - K05 can read `discussionstui.Screen.WSState()` for a thread-safe WebSocket status snapshot. A connected socket may be outside a room. The shared TCP state APIs are still dedicated to sync.
+
+### F6 Connection Status
+
+Khoi owns `internal/tui/statusstui`. Van approved its import and registration within the partner block in `cmd/tui/main.go`. Construct it after Notifications and Discussion, append it to `partner`, and defer `Close` so its worker stops before those screens close.
+
+```go
+type Deps struct {
+    Session  *tui.Session
+    Dispatch tui.Dispatcher
+    Guard    *tui.Guard
+    UDPState func() notificationclient.State
+    WSState  func() discussionclient.State
+}
+
+func New(deps Deps) *Screen
+func (s *Screen) Close()
+```
+
+Supply the existing `notifications.UDPState` and `discussion.WSState` method values. F6 reads TCP through `Session.SyncState()`. UDP Subscribed records a subscribe acknowledgement, Unconfirmed preserves subscription uncertainty, and Unavailable reports a local client failure. The normal layout states "UDP subscription does not guarantee server availability." WebSocket connection and membership appear independently, including the target during a room switch and the existing delivery uncertainty warning. F6 displays General for `general` and otherwise uses room IDs.
+
+`OnShow` reads immediately. One guarded worker samples every 500 ms while the screen's root has focus. The frame retains focus because its table and text have no focus targets. Blur pauses sampling. F6 compares displayed values, coalesces refresh work into one pending callback, and applies widget changes through Dispatcher. Each callback reads fresh state. Generation checks reject samples crossing a login change, while the three protocol snapshots remain independently observed. Short states can complete between samples, and authentication failure can immediately lead to the existing session-expiry path.
+
+`Close` is idempotent, cancels the worker, and waits outside the screen mutex. Worker cleanup is independent of UI callback processing. A callback checks visibility and closure before updating widgets. Errors occupy one feedback area, and terminal resizing adjusts column widths while retaining complete values for later enlargement.
