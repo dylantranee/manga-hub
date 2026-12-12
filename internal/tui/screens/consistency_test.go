@@ -397,8 +397,11 @@ func TestLoginShowsWhyTheSessionEnded(t *testing.T) {
 	login := screens.NewLogin(screens.Deps{Focus: func(tview.Primitive) {}})
 	login.ShowEnded(false)
 	text := draw(t, login.Root())
-	box, msg, help := -1, -1, -1
+	box, msg, help, buttons := -1, -1, -1, -1
 	for i, line := range strings.Split(text, "\n") {
+		if strings.Contains(line, "Register") {
+			buttons = i
+		}
 		if strings.Contains(line, "└") && box < 0 {
 			box = i
 		}
@@ -410,6 +413,9 @@ func TestLoginShowsWhyTheSessionEnded(t *testing.T) {
 		}
 	}
 	// Message and help line sit inside the one MangaHub frame, message first.
+	if buttons < 0 || msg != buttons+2 {
+		t.Fatalf("buttons at row %d, message at row %d; want one blank row between", buttons, msg)
+	}
 	if box < 0 || msg != help-1 || help != box-1 || strings.Count(text, "┌") != 1 || colorOf(t, login.Root(), "✓ Logged out.") != tcell.ColorGreen {
 		t.Fatalf("message %d, help %d, frame ends %d; want both inside the single frame; screen:\n%s", msg, help, box, text)
 	}
