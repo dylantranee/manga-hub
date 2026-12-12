@@ -319,7 +319,7 @@ func (g *Guard) Go(f func()) // start every goroutine through it: a panic is log
 ```
 
 - `OnLogin` and `OnLogout` hooks run in call order on a session goroutine, never on the UI goroutine and never under the session lock, so they may block briefly (dial, close). They must not touch widgets: use `Dispatch`.
-- Logout (F10), a TCP `auth_error` (expired token) and a 401 from an authenticated HTTP call end the login through the same path: each fires `OnLogout`, clear the session and show Login; the last two set the status "Session expired, log in again".
+- Logout (F10), a TCP `auth_error` (expired token) and a 401 from an authenticated HTTP call end the login through the same path: each fires `OnLogout`, clear the session and show Login; Login then shows "✓ Logged out." in green after F10, or "Session expired. Log in again." in red for the other two, under its box.
 - Each login has a generation (`LoginEvent.Gen`). Only the TCP sync client reports `SetSyncState(gen, state)`; reports from a replaced login are ignored.
 - Backend addresses for partner clients come from `config.Config`: `BackendUDPAddr()` (`BACKEND_HOST:<UDP_ADDR port>`) and `BackendWSURL()` (`ws://BACKEND_HOST:<HTTP_ADDR port>/ws`).
 - Registration: Khoi adds his screens in his own PR inside the block marked `// Partner screens (Khoi Nguyen): ...` in `cmd/tui/main.go`. It includes the shared dispatcher, session, config, logger and guard. Discussion also uses the existing API client, focus callback and authenticated HTTP expiration handler. Van Tran approved the `internal/tui/notificationstui` and `internal/tui/discussionstui` imports for K02 and K04. Van Tran owns the rest of `cmd/tui`.

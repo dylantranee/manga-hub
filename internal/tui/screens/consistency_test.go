@@ -392,3 +392,29 @@ func TestBrowserNoResultsSitsInTheResultsTable(t *testing.T) {
 		t.Fatalf("header at row %d, \"No results.\" at row %d; want it directly under the headers", header, empty)
 	}
 }
+
+func TestLoginShowsWhyTheSessionEnded(t *testing.T) {
+	login := screens.NewLogin(screens.Deps{Focus: func(tview.Primitive) {}})
+	login.ShowEnded(false)
+	text := draw(t, login.Root())
+	box, msg := -1, -1
+	for i, line := range strings.Split(text, "\n") {
+		if strings.Contains(line, "└") && box < 0 {
+			box = i
+		}
+		if strings.Contains(line, "✓ Logged out.") {
+			msg = i
+		}
+	}
+	if msg != box+1 || colorOf(t, login.Root(), "✓ Logged out.") != tcell.ColorGreen {
+		t.Fatalf("logout message not green right under the box (box ends %d, message %d); screen:\n%s", box, msg, text)
+	}
+	login.ShowEnded(true)
+	if c := colorOf(t, login.Root(), "Session expired. Log in again."); c != tcell.ColorRed {
+		t.Fatalf("expiry message color = %v, want red", c)
+	}
+	login.Reset()
+	if strings.Contains(draw(t, login.Root()), "Session expired") {
+		t.Fatal("Reset kept the message")
+	}
+}

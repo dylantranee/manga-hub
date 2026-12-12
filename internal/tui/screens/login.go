@@ -2,6 +2,7 @@ package screens
 
 import (
 	"context"
+	"errors"
 
 	"github.com/rivo/tview"
 
@@ -99,4 +100,15 @@ func (l *Login) Reset() {
 	l.user.SetText("")
 	l.pass.SetText("")
 	l.msg.SetText("")
+}
+
+// ShowEnded tells the user, under the MangaHub box, why the login ended:
+// a green confirmation after Logout, or red when the session expired and
+// they have to log in again.
+func (l *Login) ShowEnded(expired bool) {
+	if expired {
+		showError(l.msg, errors.New("Session expired. Log in again."))
+		return
+	}
+	showSuccess(l.msg, "Logged out.")
 }
