@@ -90,7 +90,13 @@ func (s *Screen) render(snap discussionclient.Snapshot) {
 	// The status row exists only while there is a connection problem to
 	// report; otherwise it collapses so the panels use the space.
 	status := connectionStatus(st)
-	s.connection.SetText("[yellow]" + tview.Escape(displayText(status)) + "[-]")
+	// Yellow while the client recovers on its own; red once it has stopped
+	// retrying and the user has to act.
+	color := "yellow"
+	if (st.Connection == discussionclient.Disconnected || st.Connection == discussionclient.AuthFailed) && !st.Retry {
+		color = "red"
+	}
+	s.connection.SetText("[" + color + "]" + tview.Escape(displayText(status)) + "[-]")
 	height := 0
 	if status != "" {
 		height = 1

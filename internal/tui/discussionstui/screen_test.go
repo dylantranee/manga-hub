@@ -765,3 +765,58 @@ func TestF4ConnectionProblemsShowOnceAndHealthyRowCollapses(t *testing.T) {
 		t.Fatalf("Rooms panel at row %d when healthy and %d when down, want one row lower when down", healthyRow, downRow)
 	}
 }
+
+// foreground returns the text color where text first appears on screen.
+func (ui *terminal) foreground(t *testing.T, text string) tcell.Color {
+	t.Helper()
+	color, found := tcell.ColorDefault, false
+	ui.do(t, func() {
+		cells, width, _ := ui.sim.GetContents()
+		want := []rune(text)
+		for y := 0; (y+1)*width <= len(cells) && !found; y++ {
+			row := cells[y*width : (y+1)*width]
+			for x := 0; x+len(want) <= width && !found; x++ {
+				match := true
+				for i, r := range want {
+					if len(row[x+i].Runes) == 0 || row[x+i].Runes[0] != r {
+						match = false
+						break
+					}
+				}
+				if match {
+					color, _, _ = row[x].Style.Decompose()
+					found = true
+				}
+			}
+		}
+	})
+	if !found {
+		t.Fatalf("%q not on screen: %s", text, ui.visible())
+	}
+	return color
+}
+
+func TestF4StatusIsYellowWhileRetryingAndRedWhenStopped(t *testing.T) {
+	httpURL, _, tokens := fixture(t, func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"manga": []api.Manga{}})
+	})
+	retrying := makeTerminal(t, httpURL, "ws://127.0.0.1:1/ws")
+	retrying.login(t, tokens, "alice")
+	retrying.key(tcell.KeyF4)
+	retrying.see(t, "Can't reach the server. Retrying.")
+	if c := retrying.foreground(t, "Can't reach the server"); c != tcell.ColorYellow {
+		t.Fatalf("retrying status color = %v, want yellow", c)
+	}
+
+	// An address that is not ws:// or wss:// is never retried.
+	stopped := makeTerminal(t, httpURL, "http://127.0.0.1:1/ws")
+	stopped.login(t, tokens, "bob")
+	stopped.key(tcell.KeyF4)
+	got := stopped.see(t, "Invalid WebSocket address.")
+	if strings.Contains(got, "Retrying") {
+		t.Fatalf("stopped status says it retries: %s", got)
+	}
+	if c := stopped.foreground(t, "Invalid WebSocket address"); c != tcell.ColorRed {
+		t.Fatalf("stopped status color = %v, want red", c)
+	}
+}
