@@ -151,11 +151,17 @@ func (s *Screen) renderRooms(manga []roomChoice) {
 }
 
 // paintRooms writes each room's cell and shows the joined room in green.
+// The selection bar is drawn only while the list has the cursor, so it
+// always marks where ↑/↓ act; otherwise the selected row looks like the rest.
 func (s *Screen) paintRooms() {
 	for row, choice := range s.rows {
-		cell := tview.NewTableCell(tview.Escape(choice.title))
+		color := tview.Styles.PrimaryTextColor
 		if choice.id == s.joined {
-			cell.SetTextColor(tcell.ColorGreen)
+			color = tcell.ColorGreen
+		}
+		cell := tview.NewTableCell(tview.Escape(choice.title)).SetTextColor(color)
+		if !s.listFocused {
+			cell.SetSelectedStyle(tcell.StyleDefault.Foreground(color).Background(s.rooms.GetBackgroundColor()))
 		}
 		s.rooms.SetCell(row, 0, cell)
 	}

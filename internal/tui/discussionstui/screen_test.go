@@ -816,3 +816,57 @@ func TestF4ConnectionStatusIsRed(t *testing.T) {
 		t.Fatalf("stopped status color = %v, want red", c)
 	}
 }
+
+// background returns the background color where text first appears in the
+// room list (the left third of the screen).
+func (ui *terminal) background(t *testing.T, text string) tcell.Color {
+	t.Helper()
+	color, found := tcell.ColorDefault, false
+	ui.do(t, func() {
+		cells, width, _ := ui.sim.GetContents()
+		want := []rune(text)
+		for y := 0; (y+1)*width <= len(cells) && !found; y++ {
+			row := cells[y*width : (y+1)*width]
+			for x := 0; x+len(want) <= width/3 && !found; x++ {
+				match := true
+				for i, r := range want {
+					if len(row[x+i].Runes) == 0 || row[x+i].Runes[0] != r {
+						match = false
+						break
+					}
+				}
+				if match {
+					_, color, _ = row[x].Style.Decompose()
+					found = true
+				}
+			}
+		}
+	})
+	if !found {
+		t.Fatalf("%q not on screen: %s", text, ui.visible())
+	}
+	return color
+}
+
+func TestF4SelectionBarOnlyWhileListHasCursor(t *testing.T) {
+	httpURL, wsURL, tokens := fixture(t, func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"manga": []api.Manga{{ID: "one-piece", Title: "One Piece"}}})
+	})
+	ui := makeTerminal(t, httpURL, wsURL)
+	ui.login(t, tokens, "alice")
+	ui.key(tcell.KeyF4)
+	ui.connected(t)
+	ui.see(t, "1 manga rooms")
+	plain := ui.background(t, "One Piece")
+	if ui.background(t, "General") == plain {
+		t.Fatal("selected General has no bar while the list has the cursor")
+	}
+	ui.key(tcell.KeyUp) // into the search box
+	ui.typeText("x")
+	ui.see(t, "Search: x")
+	if ui.background(t, "General") != plain {
+		t.Fatalf("selection bar shown while the cursor is in the search box: general=%v plain=%v", ui.background(t, "General"), plain)
+	}
+	ui.key(tcell.KeyDown) // back to the list
+	until(t, "bar back on General", func() bool { return ui.background(t, "General") != plain })
+}

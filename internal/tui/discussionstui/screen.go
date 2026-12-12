@@ -74,6 +74,8 @@ type Screen struct {
 	// confirmed join already moved focus to the message box.
 	joined    string
 	joinFocus uint64
+	// listFocused is true while the room list has the cursor.
+	listFocused bool
 }
 
 // New creates the widgets and connects their worker lifetime to login hooks.

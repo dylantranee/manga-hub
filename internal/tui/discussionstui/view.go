@@ -15,6 +15,8 @@ import (
 func (s *Screen) build() {
 	// Keep General and both category labels visible while manga rows scroll.
 	s.rooms = tview.NewTable().SetFixed(3, 0).SetSelectable(true, false)
+	s.rooms.SetFocusFunc(func() { s.listFocused = true; s.paintRooms() })
+	s.rooms.SetBlurFunc(func() { s.listFocused = false; s.paintRooms() })
 	s.rooms.SetSelectedFunc(func(row, _ int) {
 		if choice, ok := s.rows[row]; ok {
 			s.perform(func(c *discussionclient.Client) error { return c.Join(choice.id) }, false)
