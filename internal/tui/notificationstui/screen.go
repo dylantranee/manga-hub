@@ -239,10 +239,9 @@ func (s *Screen) renderState() {
 	var text, empty string
 	switch state.Status {
 	case notificationclient.Unsubscribed:
+		empty = "Not subscribed. Press S to subscribe."
 		if s.unsubscribed {
 			text = "[green]✓ Unsubscribed.[-]"
-		} else {
-			empty = "Not subscribed. Press S to subscribe."
 		}
 	case notificationclient.Subscribing:
 		text = "Subscribing… waiting for UDP acknowledgement."

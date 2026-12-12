@@ -325,7 +325,7 @@ func TestF5SubscriptionFeedbackAndAlertsWhileHidden(t *testing.T) {
 	ui.expectText(t, "Unsubscribing… waiting for UDP acknowledgement.")
 	send(t, peer, from, `{"type":"unsubscribed"}`)
 	ui.expectText(t, "✓ Unsubscribed.")
-	if status, help := ui.lineOf(t, "Unsubscribed."), ui.lineOf(t, "S Subscribe"); status != help-1 {
+	if status, help := ui.lineOf(t, "✓ Unsubscribed."), ui.lineOf(t, "S Subscribe"); status != help-1 {
 		t.Fatalf("unsubscribe confirmation at row %d, help at row %d", status, help)
 	}
 }
@@ -528,5 +528,27 @@ func TestF5MultipleTerminalsReceiveOnlyWhileSubscribed(t *testing.T) {
 		case <-deadline.C:
 			return
 		}
+	}
+}
+
+func TestF5UnsubscribeWithEmptyListKeepsTheHint(t *testing.T) {
+	peer := loopback(t)
+	ui := startTerminal(t, peer.LocalAddr().String())
+	token := ui.login(t, "alice")
+	ui.key(tcell.KeyF5, 0)
+	ui.expectText(t, "Not subscribed. Press S to subscribe.")
+	ui.key(tcell.KeyRune, 's')
+	from := expectRequest(t, peer, "subscribe", token)
+	send(t, peer, from, `{"type":"subscribed"}`)
+	ui.expectText(t, "Subscription acknowledged.")
+	ui.key(tcell.KeyRune, 'u')
+	expectRequest(t, peer, "unsubscribe", token)
+	send(t, peer, from, `{"type":"unsubscribed"}`)
+	got := ui.expectText(t, "✓ Unsubscribed.")
+	if !strings.Contains(got, "Not subscribed. Press S to subscribe.") {
+		t.Fatalf("empty list says nothing after unsubscribing: %s", got)
+	}
+	if header, hint, status, help := ui.lineOf(t, "Received"), ui.lineOf(t, "Not subscribed"), ui.lineOf(t, "✓ Unsubscribed."), ui.lineOf(t, "S Subscribe"); hint != header+1 || status != help-1 {
+		t.Fatalf("header %d, hint %d, status %d, help %d", header, hint, status, help)
 	}
 }
