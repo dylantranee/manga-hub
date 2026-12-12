@@ -165,8 +165,8 @@ func TestLibraryIsBoxedLikeTheOtherScreens(t *testing.T) {
 	if !strings.Contains(lines[0], " My Library ") {
 		t.Errorf("outer border title not on the first line: %q", lines[0])
 	}
-	if !strings.Contains(text, " Entries ") {
-		t.Errorf("table box not titled Entries; screen:\n%s", text)
+	if strings.Contains(text, " Entries ") || strings.Contains(lines[1], "┌") {
+		t.Errorf("table has a second frame inside My Library; screen:\n%s", text)
 	}
 	for _, line := range lines {
 		if strings.Contains(line, "Enter Edit selected") && !strings.HasPrefix(line, "│") {

@@ -50,7 +50,9 @@ func NewLibrary(d Deps) *Library {
 		}
 		return ev
 	})
-	l.table.SetBorder(true).SetTitle(" Entries ")
+	// No box of its own: the outer "My Library" frame and the yellow column
+	// headers already mark the table, and a second frame would sit right
+	// against the first.
 
 	l.chapter = tview.NewInputField().SetLabel("Chapter ").SetFieldWidth(8)
 	l.status = tview.NewDropDown().SetLabel("Status ").SetOptions(statuses, nil)

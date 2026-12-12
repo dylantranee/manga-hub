@@ -345,19 +345,23 @@ func TestDetailsSaysWhichMangaIsAlreadyInTheLibrary(t *testing.T) {
 func TestLibrarySyncLineUsesTheTitleAndEmptyMessageLeavesNoGap(t *testing.T) {
 	lib, _ := showLibrary(t, `[{"manga_id":"one-piece","title":"One Piece","status":"reading","current_chapter":5,"total_chapters":1200,"version":1}]`)
 	lines := strings.Split(draw(t, lib.Root()), "\n")
-	// With no message, the Entries box ends right above the help line.
+	// With no message, the table's last row sits right above the help line:
+	// that row is blank table space, not a reserved message row.
 	help := -1
 	for i, line := range lines {
 		if strings.Contains(line, "Enter Edit selected") {
 			help = i
 		}
 	}
-	if help < 1 || !strings.Contains(lines[help-1], "└") {
-		t.Fatalf("gap between the table and the help line:\n%s\n%s", lines[help-1], lines[help])
-	}
+	tableBottom := help
 	lib.ApplyEvent(syncclient.Event{MangaID: "one-piece", Chapter: 6, Status: "reading", Version: 2})
 	text := draw(t, lib.Root())
 	if !strings.Contains(text, "Synced from another session: One Piece, chapter 6, reading.") {
 		t.Fatalf("sync line not drawn with the title; screen:\n%s", text)
+	}
+	// The help line stays put; the message takes the table's last row.
+	withMsg := strings.Split(text, "\n")
+	if !strings.Contains(withMsg[tableBottom], "Enter Edit selected") || !strings.Contains(withMsg[tableBottom-1], "Synced from another session") {
+		t.Fatalf("message row not placed directly above the help line:\n%s\n%s", withMsg[tableBottom-1], withMsg[tableBottom])
 	}
 }
