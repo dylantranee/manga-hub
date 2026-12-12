@@ -34,22 +34,6 @@ func (s *Screen) build() {
 			s.search()
 		}
 	})
-	// Down leaves the search box for the list, and Up from the list's first
-	// room returns to it, as on the Browser screen.
-	s.query.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
-		if ev.Key() == tcell.KeyDown {
-			s.focus(s.rooms)
-			return nil
-		}
-		return ev
-	})
-	s.rooms.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
-		if row, _ := s.rooms.GetSelection(); ev.Key() == tcell.KeyUp && row == firstRoomRow {
-			s.focus(s.query)
-			return nil
-		}
-		return ev
-	})
 	s.catalog = tview.NewTextView()
 	left := tview.NewFlex().SetDirection(tview.FlexRow)
 	left.SetBorder(true).SetTitle(" Rooms ")

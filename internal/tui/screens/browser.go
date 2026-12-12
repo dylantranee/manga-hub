@@ -32,7 +32,8 @@ func NewBrowser(d Deps, details *Details) *Browser {
 		switch key {
 		case tcell.KeyEnter:
 			b.search()
-		case tcell.KeyTab, tcell.KeyDown:
+		case tcell.KeyTab:
+			// Arrows stay inside a box; Tab and Esc move between boxes.
 			if b.results.GetItemCount() > 0 {
 				d.Focus(b.results)
 			}
@@ -42,8 +43,7 @@ func NewBrowser(d Deps, details *Details) *Browser {
 	b.results = tview.NewList().ShowSecondaryText(false).SetHighlightFullLine(true).SetSelectedFocusOnly(true)
 	b.results.SetSelectedFunc(func(i int, _, _ string, _ rune) { b.open(i) })
 	b.results.SetInputCapture(func(ev *tcell.EventKey) *tcell.EventKey {
-		if ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyEscape ||
-			(ev.Key() == tcell.KeyUp && b.results.GetCurrentItem() == 0) {
+		if ev.Key() == tcell.KeyTab || ev.Key() == tcell.KeyEscape {
 			d.Focus(b.query)
 			return nil
 		}
@@ -54,7 +54,7 @@ func NewBrowser(d Deps, details *Details) *Browser {
 		AddItem(b.query, 1, 0, true).
 		AddItem(b.msg, 1, 0, false).
 		AddItem(b.results, 0, 1, false).
-		AddItem(helpLine("Enter", "Search", "Ctrl+U", "Clear search", "Down", "Results", "Esc", "Back to search"), 1, 0, false)
+		AddItem(helpLine("Enter", "Search", "Ctrl+U", "Clear search", "Tab", "Results", "Esc", "Back to search"), 1, 0, false)
 	b.root.SetBorder(true).SetTitle(" Manga Browser ")
 	return b
 }

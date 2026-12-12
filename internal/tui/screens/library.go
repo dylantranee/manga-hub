@@ -59,9 +59,9 @@ func NewLibrary(d Deps) *Library {
 		AddFormItem(l.chapter).
 		AddFormItem(l.status).
 		AddButton("Save", l.save).
-		AddButton("Cancel", func() { d.Focus(l.table) }).
+		AddButton("Cancel", l.closeForm).
 		SetHorizontal(true)
-	l.form.SetCancelFunc(func() { d.Focus(l.table) })
+	l.form.SetCancelFunc(l.closeForm)
 	// Form pads 1 row top and bottom by default, which leaves no room inside
 	// the 3-row slot below.
 	l.form.SetBorder(true).SetTitle(" Edit progress ").SetBorderPadding(0, 0, 1, 1)
@@ -72,7 +72,24 @@ func NewLibrary(d Deps) *Library {
 		AddItem(l.msg, 1, 0, false).
 		AddItem(helpLine("Enter", "Edit selected", "r", "Reload", "Esc", "Back to list"), 1, 0, false)
 	l.root.SetBorder(true).SetTitle(" My Library ")
+	l.showForm(false)
 	return l
+}
+
+// showForm shows the edit form only while an entry is being edited, so an
+// empty form never sits under the table.
+func (l *Library) showForm(show bool) {
+	height := 0
+	if show {
+		height = 3
+	}
+	l.root.ResizeItem(l.form, height, 0)
+}
+
+// closeForm hides the form and returns to the list.
+func (l *Library) closeForm() {
+	l.showForm(false)
+	l.deps.Focus(l.table)
 }
 
 func (l *Library) Name() string          { return tui.ScreenLibrary }
@@ -116,6 +133,7 @@ func (l *Library) Reset() {
 	l.model.Set(nil)
 	l.render()
 	l.msg.SetText("")
+	l.showForm(false)
 }
 
 // ApplyEvent shows a progress change from another session if its version is
@@ -194,6 +212,7 @@ func (l *Library) edit(row int) {
 	l.status.SetCurrentOption(max(slices.Index(statuses, e.Status), 0))
 	l.form.SetTitle(" Edit progress: " + tview.Escape(e.Title) + " ")
 	l.form.SetFocus(0)
+	l.showForm(true)
 	l.deps.Focus(l.form)
 }
 
@@ -223,6 +242,6 @@ func (l *Library) save() {
 		l.model.Upsert(e)
 		l.render()
 		showInfo(l.msg, fmt.Sprintf("Saved: chapter %d, %s (version %d)", e.CurrentChapter, e.Status, e.Version))
-		l.deps.Focus(l.table)
+		l.closeForm()
 	})
 }

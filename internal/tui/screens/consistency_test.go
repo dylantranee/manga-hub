@@ -81,3 +81,23 @@ func TestLibrarySelectionBarOnlyWhileTableFocused(t *testing.T) {
 		t.Fatal("highlight kept after the table lost focus")
 	}
 }
+
+func TestBrowserArrowsStayInTheResults(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = io.WriteString(w, `{"manga":[{"id":"one-piece","title":"One Piece","author":"Eiichiro Oda"}]}`)
+	}))
+	t.Cleanup(srv.Close)
+	b, focused := searchBrowser(t, srv.URL)
+	results := *focused
+	press(results, tcell.KeyUp) // a scroll wheel sends these too
+	if *focused != results {
+		t.Fatal("Up on the first result left the list")
+	}
+	press(results, tcell.KeyTab)
+	if *focused == results {
+		t.Fatal("Tab did not move back to Search")
+	}
+	if text := draw(t, b.Root()); !strings.Contains(text, "Tab Results") || strings.Contains(text, "Down Results") {
+		t.Fatalf("help line not updated; screen:\n%s", text)
+	}
+}

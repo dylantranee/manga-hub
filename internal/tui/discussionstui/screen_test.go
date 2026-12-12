@@ -661,9 +661,15 @@ func TestF4KeyboardFlowPresenceLinesAndJoinedRoom(t *testing.T) {
 		t.Fatal("help still lists PgUp/PgDn")
 	}
 
-	// Up from General enters the search box; Enter there hands focus back
-	// to the results, so Down then Enter joins the first manga room.
+	// Arrows stay inside a box: Up on General keeps the list.
 	ui.key(tcell.KeyUp)
+	ui.typeText("zz")
+	if strings.Contains(ui.visible(), "Search: zz") {
+		t.Fatal("Up on the first room moved to the search box")
+	}
+	// Shift+Tab reaches Search; Enter there hands focus back to the
+	// results, so Down then Enter joins the first manga room.
+	ui.key(tcell.KeyBacktab)
 	ui.typeText("piece")
 	ui.see(t, "Search: piece")
 	ui.key(tcell.KeyEnter)
@@ -681,12 +687,15 @@ func TestF4KeyboardFlowPresenceLinesAndJoinedRoom(t *testing.T) {
 	ui.key(tcell.KeyEnter)
 	ui.see(t, "alice: typed after join")
 
-	// Tab from the message box wraps to the search box, then Down reaches
-	// the list and Up on One Piece moves to General.
+	// Tab from the message box wraps to the search box; Down there stays
+	// put, Tab reaches the list and Up on One Piece moves to General.
 	ui.key(tcell.KeyTab)
 	ui.typeText("x")
 	ui.see(t, "Search: piecex")
 	ui.key(tcell.KeyDown)
+	ui.typeText("y")
+	ui.see(t, "Search: piecexy")
+	ui.key(tcell.KeyTab)
 	ui.key(tcell.KeyUp)
 	ui.key(tcell.KeyEnter)
 	got := ui.see(t, "# General")
@@ -861,12 +870,12 @@ func TestF4SelectionBarOnlyWhileListHasCursor(t *testing.T) {
 	if ui.background(t, "General") == plain {
 		t.Fatal("selected General has no bar while the list has the cursor")
 	}
-	ui.key(tcell.KeyUp) // into the search box
+	ui.key(tcell.KeyBacktab) // into the search box
 	ui.typeText("x")
 	ui.see(t, "Search: x")
 	if ui.background(t, "General") != plain {
 		t.Fatalf("selection bar shown while the cursor is in the search box: general=%v plain=%v", ui.background(t, "General"), plain)
 	}
-	ui.key(tcell.KeyDown) // back to the list
+	ui.key(tcell.KeyTab) // back to the list
 	until(t, "bar back on General", func() bool { return ui.background(t, "General") != plain })
 }

@@ -17,12 +17,26 @@ import (
 	"github.com/dylantranee/manga-hub/internal/tui/screens"
 )
 
-func TestLibraryEditFormFieldsAreVisible(t *testing.T) {
-	text := draw(t, screens.NewLibrary(screens.Deps{}).Root())
-	for _, label := range []string{"Chapter", "Status", "Save", "Cancel"} {
+func TestLibraryEditFormShowsOnlyWhileEditing(t *testing.T) {
+	lib, table := showLibrary(t, `[{"manga_id":"one-piece","title":"One Piece","status":"reading","current_chapter":5,"total_chapters":1200,"version":1}]`)
+	if text := draw(t, lib.Root()); strings.Contains(text, "Edit progress") {
+		t.Fatalf("edit form shown before a row was chosen; screen:\n%s", text)
+	}
+	press(table, tcell.KeyEnter)
+	text := draw(t, lib.Root())
+	for _, label := range []string{"Edit progress: One Piece", "Chapter", "Status", "Save", "Cancel"} {
 		if !strings.Contains(text, label) {
 			t.Errorf("%q not drawn; screen:\n%s", label, text)
 		}
+	}
+	// Esc in the form cancels and the form goes away again. The form is the
+	// second item of the screen's layout; give it real focus first.
+	form := lib.Root().(*tview.Flex).GetItem(1)
+	var item tview.Primitive
+	form.Focus(func(p tview.Primitive) { item = p; p.Focus(func(tview.Primitive) {}) })
+	press(item, tcell.KeyEscape)
+	if text := draw(t, lib.Root()); strings.Contains(text, "Edit progress") {
+		t.Fatalf("edit form still shown after Esc; screen:\n%s", text)
 	}
 }
 
