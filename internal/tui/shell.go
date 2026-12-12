@@ -73,6 +73,7 @@ func NewShell(shortcuts []Shortcut, focus func(tview.Primitive)) *Shell {
 		AddItem(s.pages, 0, 1, true).
 		AddItem(s.status, 1, 0, false).
 		AddItem(s.footer, 1, 0, false)
+	s.SetStatus("")
 	s.renderFooter()
 	return s
 }
@@ -117,7 +118,7 @@ func (s *Shell) Show(name string) error {
 		return fmt.Errorf("%w: %s", ErrUnknownScreen, name)
 	}
 	s.current = name
-	s.status.SetText("")
+	s.SetStatus("")
 	s.renderFooter()
 	s.pages.SwitchToPage(name)
 	if s.focus != nil {
@@ -130,8 +131,16 @@ func (s *Shell) Show(name string) error {
 // Current returns the shown screen's name, or "" before the first Show.
 func (s *Shell) Current() string { return s.current }
 
-// SetStatus shows msg in the status line under the screens.
-func (s *Shell) SetStatus(msg string) { s.status.SetText(msg) }
+// SetStatus shows msg in the status line under the screens. An empty msg
+// hides the line so it leaves no blank row.
+func (s *Shell) SetStatus(msg string) {
+	s.status.SetText(msg)
+	height := 0
+	if msg != "" {
+		height = 1
+	}
+	s.root.ResizeItem(s.status, height, 0)
+}
 
 // HandleKey handles global shortcuts; pass it to app.SetInputCapture. It
 // consumes a shortcut key (returns nil) and passes every other key through.
@@ -140,8 +149,9 @@ func (s *Shell) HandleKey(ev *tcell.EventKey) *tcell.EventKey {
 		if ev.Key() != sc.Key {
 			continue
 		}
+		// Before login the shortcuts are not listed, so pressing one does
+		// nothing and says nothing.
 		if s.Allowed != nil && !s.Allowed() {
-			s.SetStatus("Log in first.")
 			return nil
 		}
 		if sc.Action != nil {

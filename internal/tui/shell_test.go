@@ -172,6 +172,11 @@ func TestFooterShowsOnlyAfterLogin(t *testing.T) {
 	if got := footer(); strings.Contains(got, "Ctrl+C") || strings.Contains(got, "F2") || strings.Contains(got, "Logout") {
 		t.Fatalf("login footer = %q, want no footer (Login's help line names Ctrl+C)", got)
 	}
+	// Pressing an F-key before login does nothing and says nothing.
+	sh.HandleKey(tcell.NewEventKey(tcell.KeyF2, 0, tcell.ModNone))
+	if got := strings.TrimSpace(footer()); got != "" {
+		t.Fatalf("bottom line after F2 before login = %q, want nothing", got)
+	}
 	allowed = true
 	if err := sh.Show("browser"); err != nil {
 		t.Fatal(err)
