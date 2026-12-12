@@ -297,6 +297,11 @@ func TestF5SubscriptionFeedbackAndAlertsWhileHidden(t *testing.T) {
 	if got := ui.expectText(t, "Subscription acknowledged."); !strings.Contains(got, "No new chapters yet.") {
 		t.Fatalf("subscribed with no alerts but no empty-table line: %s", got)
 	}
+	// The confirmation sits above the help line; the empty list speaks
+	// under its headers.
+	if header, empty, status, help := ui.lineOf(t, "Received"), ui.lineOf(t, "No new chapters yet."), ui.lineOf(t, "Subscription acknowledged"), ui.lineOf(t, "S Subscribe"); empty != header+1 || status != help-1 {
+		t.Fatalf("header %d, empty %d, status %d, help %d", header, empty, status, help)
+	}
 
 	ui.key(tcell.KeyF2, 0)
 	ui.expectText(t, "Manga Browser")
@@ -320,6 +325,9 @@ func TestF5SubscriptionFeedbackAndAlertsWhileHidden(t *testing.T) {
 	ui.expectText(t, "Unsubscribing… waiting for UDP acknowledgement.")
 	send(t, peer, from, `{"type":"unsubscribed"}`)
 	ui.expectText(t, "✓ Unsubscribed.")
+	if status, help := ui.lineOf(t, "Unsubscribed."), ui.lineOf(t, "S Subscribe"); status != help-1 {
+		t.Fatalf("unsubscribe confirmation at row %d, help at row %d", status, help)
+	}
 }
 
 // holdUI keeps dispatcher callbacks queued while allowing explicit key actions.

@@ -48,10 +48,11 @@ type Screen struct {
 	// Unsubscribed.") apart from never having subscribed. UI goroutine only.
 	lastStatus   notificationclient.Status
 	unsubscribed bool
-	// statusText is the current status sentence (with color tags). While
-	// the history is empty it is drawn under the table headers; otherwise
-	// on the status line below the rows.
+	// statusText is feedback on the subscription (with color tags), drawn
+	// on the line above the help line; "" hides that line. emptyText is
+	// what an empty list says under its headers.
 	statusText string
+	emptyText  string
 }
 
 // received is a chapter alert with the local time it reached the screen.
@@ -220,7 +221,7 @@ func (s *Screen) renderState() {
 	s.syncGeneration()
 	state := s.UDPState()
 	if state.Err != "" {
-		s.statusText = "[red]" + tview.Escape(state.Err) + "[-]"
+		s.statusText, s.emptyText = "[red]"+tview.Escape(state.Err)+"[-]", ""
 		s.renderHistory()
 		return
 	}
@@ -233,18 +234,22 @@ func (s *Screen) renderState() {
 		s.unsubscribed = true
 	}
 	s.lastStatus = state.Status
-	var text string
+	// Results of S and U go on the line above the help line; what an empty
+	// list means goes under its headers.
+	var text, empty string
 	switch state.Status {
 	case notificationclient.Unsubscribed:
-		text = "Not subscribed. Press S to subscribe."
 		if s.unsubscribed {
 			text = "[green]✓ Unsubscribed.[-]"
+		} else {
+			empty = "Not subscribed. Press S to subscribe."
 		}
 	case notificationclient.Subscribing:
 		text = "Subscribing… waiting for UDP acknowledgement."
 	case notificationclient.Subscribed:
 		// Green with a check, like other confirmed changes in the TUI.
 		text = "[green]✓ Subscription acknowledged.[-]"
+		empty = "No new chapters yet."
 	case notificationclient.Unsubscribing:
 		text = "Unsubscribing… waiting for UDP acknowledgement."
 	default:
@@ -253,7 +258,7 @@ func (s *Screen) renderState() {
 			text = "Preparing UDP session…"
 		}
 	}
-	s.statusText = text
+	s.statusText, s.emptyText = text, empty
 	s.renderHistory()
 }
 
@@ -300,15 +305,15 @@ func (s *Screen) renderHistory() {
 	for c, col := range historyColumns {
 		s.table.SetCell(0, c, historyCell(c, col.header).SetTextColor(tcell.ColorYellow).SetSelectable(false))
 	}
+	s.status.SetText(s.statusText)
+	statusHeight := 0
+	if s.statusText != "" {
+		statusHeight = 1
+	}
+	s.root.ResizeItem(s.status, statusHeight, 0)
 	if len(s.history) == 0 {
-		// An empty list shows the status under its headers, then, once
-		// subscribed, that nothing has arrived yet. The status line below
-		// stays hidden so the sentence appears once.
-		s.status.SetText("")
-		s.root.ResizeItem(s.status, 0, 0)
-		s.table.SetCell(1, 0, tview.NewTableCell(s.statusText).SetSelectable(false))
-		if s.lastStatus == notificationclient.Subscribed {
-			s.table.SetCell(2, 0, tview.NewTableCell("No new chapters yet.").SetSelectable(false))
+		if s.emptyText != "" {
+			s.table.SetCell(1, 0, tview.NewTableCell(s.emptyText).SetSelectable(false))
 		}
 		// tview loops forever moving the selection when no row is
 		// selectable, so an empty table is not selectable at all.
@@ -330,6 +335,4 @@ func (s *Screen) renderHistory() {
 	}
 	s.table.SetSelectable(true, false)
 	s.table.Select(min(max(row, 1), len(s.history)), 0)
-	s.status.SetText(s.statusText)
-	s.root.ResizeItem(s.status, 1, 0)
 }
