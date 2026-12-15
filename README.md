@@ -90,7 +90,7 @@ On joining, the chat shows the room's last 50 messages, then who else is there (
 
 Problems appear in red on the line above Message, for example "Can't reach the server. Retrying." while the backend is down. After a reconnect, join the room again.
 
-Open **F6** after login for Connection Status. One row per protocol (TCP progress sync, UDP notifications, WebSocket discussion) shows the server address it talks to, its status in color and, in Details, the room joined or the reason for a problem, for example "Can't reach the server. Retrying." F6 reads immediately on entry and checks local state every 500 ms while visible, redrawing only when something changes.
+Open **F6** after login for Connection Status. One row per protocol (TCP progress sync, UDP notifications, WebSocket discussion) shows the server address it talks to and its status in color. Rooms and problem details stay in F4 and F5. F6 reads immediately on entry and checks local state every 500 ms while visible, redrawing only when something changes.
 
 UDP has no connection: Subscribed means the server acknowledged the subscription, and Unconfirmed means no acknowledgement came, so alerts may still arrive. Use F5 to change the subscription and F4 to join or leave a room.
 

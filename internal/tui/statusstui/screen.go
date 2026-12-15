@@ -51,7 +51,7 @@ type Screen struct {
 	root    *tview.Flex
 	table   *tview.Table
 	servers [3]string
-	widths  [4]int // Protocol, Feature, Server, Status; Details takes the rest
+	widths  [4]int // Protocol, Feature, Server, Status
 }
 
 // New builds the screen and starts its guarded 500 ms local refresh worker.

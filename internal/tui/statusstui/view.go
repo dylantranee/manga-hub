@@ -20,8 +20,8 @@ type sources struct {
 }
 
 type row struct {
-	status, details string
-	color           tcell.Color
+	status string
+	color  tcell.Color
 }
 
 type display struct {
@@ -29,20 +29,19 @@ type display struct {
 	rows [3]row
 }
 
-// displayState turns the three snapshots into table rows. Only Status is
-// colored; Details is plain and says only what Status does not.
+// displayState turns the three snapshots into one colored status per protocol.
 func displayState(gen uint64, loggedIn bool, state sources) display {
 	if !loggedIn {
 		state = sources{ws: discussionclient.State{Connection: discussionclient.Inactive, Membership: discussionclient.NoRoom}}
 	}
-	tcp := row{status: "Disconnected", details: tcpReason(state.tcp.Err), color: tcell.ColorRed}
+	tcp := row{"Disconnected", tcell.ColorRed}
 	switch state.tcp.Status {
 	case syncclient.Connecting:
-		tcp = row{status: "Connecting", color: tcell.ColorYellow}
+		tcp = row{"Connecting", tcell.ColorYellow}
 	case syncclient.Connected:
-		tcp = row{status: "Connected", color: tcell.ColorGreen}
+		tcp = row{"Connected", tcell.ColorGreen}
 	case syncclient.AuthFailed:
-		tcp = row{status: "Authentication failed", details: "Log in again.", color: tcell.ColorRed}
+		tcp = row{"Authentication failed", tcell.ColorRed}
 	}
 	udp := row{color: tview.Styles.PrimaryTextColor}
 	switch state.udp.Status {
@@ -51,91 +50,28 @@ func displayState(gen uint64, loggedIn bool, state sources) display {
 	case notificationclient.Unsubscribed:
 		udp.status = "Unsubscribed"
 	case notificationclient.Subscribing:
-		udp.status, udp.color = "Subscribing", tcell.ColorYellow
+		udp = row{"Subscribing", tcell.ColorYellow}
 	case notificationclient.Subscribed:
-		udp.status, udp.color = "Subscribed", tcell.ColorGreen
+		udp = row{"Subscribed", tcell.ColorGreen}
 	case notificationclient.Unsubscribing:
-		udp.status, udp.color = "Unsubscribing", tcell.ColorYellow
+		udp = row{"Unsubscribing", tcell.ColorYellow}
 	case notificationclient.Unconfirmed:
-		udp.status, udp.details, udp.color = "Unconfirmed", "Alerts may arrive.", tcell.ColorYellow
+		udp = row{"Unconfirmed", tcell.ColorYellow}
 	case notificationclient.Unavailable:
-		udp.status, udp.color = "Unavailable", tcell.ColorRed
+		udp = row{"Unavailable", tcell.ColorRed}
 	}
-	if reason := udpReason(state.udp.Err); reason != "" {
-		udp.details = strings.TrimSpace(reason + " " + udp.details)
-	}
-	ws := row{status: string(state.ws.Connection), color: tview.Styles.PrimaryTextColor}
+	ws := row{string(state.ws.Connection), tview.Styles.PrimaryTextColor}
 	switch state.ws.Connection {
 	case discussionclient.Connecting:
 		ws.color = tcell.ColorYellow
 	case discussionclient.Connected:
-		ws.color, ws.details = tcell.ColorGreen, "Not in a room. Join one in F4."
-		switch state.ws.Membership {
-		case discussionclient.Joining:
-			ws.details = "Joining " + roomName(state.ws.Target)
-		case discussionclient.Joined:
-			ws.details = "Joined " + roomName(state.ws.Room)
-		case discussionclient.Leaving:
-			ws.details = "Leaving " + roomName(state.ws.Room)
-			if state.ws.Target != "" {
-				ws.details += ". Next " + roomName(state.ws.Target)
-			}
-		}
+		ws.color = tcell.ColorGreen
 	case discussionclient.Disconnected:
-		ws.color, ws.details = tcell.ColorRed, wsReason(state.ws.Err)
-		if state.ws.Retry {
-			ws.details = strings.TrimSpace(ws.details + " Retrying.")
-		}
+		ws.color = tcell.ColorRed
 	case discussionclient.AuthFailed:
-		ws.status, ws.details, ws.color = "Authentication failed", "Log in again.", tcell.ColorRed
+		ws = row{"Authentication failed", tcell.ColorRed}
 	}
 	return display{gen: gen, rows: [3]row{tcp, udp, ws}}
-}
-
-// tcpReason maps a syncclient error to a sentence. The client keeps retrying
-// after every disconnect, so each reason says so. Raw socket text is never
-// shown; the TUI log keeps it.
-func tcpReason(err string) string {
-	switch {
-	case err == "":
-		return ""
-	case strings.HasPrefix(err, "dial"):
-		return "Can't reach the server. Retrying."
-	case strings.Contains(err, "i/o timeout"):
-		return "The server stopped responding. Retrying."
-	case err == "read: EOF", err == "connection closed",
-		strings.Contains(err, "connection reset by peer"), strings.Contains(err, "forcibly closed"):
-		return "Lost connection to the server. Retrying."
-	}
-	return "Progress sync failed. Retrying."
-}
-
-// udpReason points at F5, where the subscription is changed.
-func udpReason(err string) string {
-	for _, press := range []string{"Press S or U to try again.", "Press S to try again."} {
-		if strings.HasSuffix(err, press) {
-			return strings.TrimSpace(strings.TrimSpace(strings.TrimSuffix(err, press)) + " Open F5 to retry.")
-		}
-	}
-	return err
-}
-
-// wsReason keeps discussionclient's sentences but hides raw protocol errors.
-func wsReason(err string) string {
-	if strings.HasPrefix(err, "Discussion connection closed:") {
-		return "Lost connection to the server."
-	}
-	if err != "" && !strings.HasSuffix(err, ".") {
-		err += "."
-	}
-	return err
-}
-
-func roomName(id string) string {
-	if id == "general" {
-		return "General"
-	}
-	return id
 }
 
 // safeText keeps dynamic content on one terminal line and escapes color tags.
@@ -182,7 +118,7 @@ func (s *Screen) build() {
 }
 
 var (
-	headers  = [5]string{"Protocol", "Feature", "Server", "Status", "Details"}
+	headers  = [4]string{"Protocol", "Feature", "Server", "Status"}
 	labels   = [3][2]string{{"TCP", "Progress sync"}, {"UDP", "Notifications"}, {"WebSocket", "Discussion"}}
 	plainRow = tview.Styles.PrimaryTextColor
 )
@@ -197,13 +133,12 @@ func (s *Screen) render(next display) {
 		s.table.SetCell(i+1, 1, tview.NewTableCell(labels[i][1]).SetTextColor(plainRow).SetSelectable(false))
 		s.table.SetCell(i+1, 2, tview.NewTableCell(safeText(s.servers[i])).SetTextColor(plainRow).SetSelectable(false))
 		s.table.SetCell(i+1, 3, tview.NewTableCell(row.status).SetTextColor(row.color).SetSelectable(false))
-		s.table.SetCell(i+1, 4, tview.NewTableCell(safeText(row.details)).SetTextColor(plainRow).SetExpansion(1).SetSelectable(false))
 	}
 }
 
 // layout runs during Box.Draw, before Flex assigns rectangles to its children.
-// Fixed widths keep the columns still while values change; the Table
-// truncates long values and keeps the full text for a wider terminal.
+// Fixed widths keep the columns still while values change; in a narrow
+// terminal the Table truncates values and keeps the full text.
 func (s *Screen) layout(width, height int) {
 	if width <= 0 || height <= 0 || s.table.GetRowCount() == 0 {
 		return
@@ -213,20 +148,17 @@ func (s *Screen) layout(width, height int) {
 	// adds one itself; header padding adds the other two.
 	const gap = 3
 	left := width
-	var cols [5]int
-	for i, w := range s.widths {
-		cols[i] = max(1, min(w, left-gap))
-		left -= cols[i] + gap
-	}
-	cols[4] = max(1, left)
-	for column, w := range cols {
+	for column, w := range s.widths {
+		w = max(1, min(w, left))
+		left -= w + gap
 		for r := 1; r < 4; r++ {
 			s.table.GetCell(r, column).SetMaxWidth(w)
 		}
-		if column < 4 {
-			s.table.GetCell(0, column).SetText(fmt.Sprintf("%-*s", w+gap-1, headers[column])).SetMaxWidth(w + gap - 1)
+		header := s.table.GetCell(0, column)
+		if column < len(s.widths)-1 {
+			header.SetText(fmt.Sprintf("%-*s", w+gap-1, headers[column])).SetMaxWidth(w + gap - 1)
 		} else {
-			s.table.GetCell(0, column).SetMaxWidth(w)
+			header.SetMaxWidth(w)
 		}
 	}
 }
