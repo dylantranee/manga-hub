@@ -87,7 +87,7 @@ func displayState(gen uint64, loggedIn bool, state sources) display {
 			ws.details = strings.TrimSpace(ws.details + " Retrying.")
 		}
 	case discussionclient.AuthFailed:
-		ws.details, ws.color = "Log in again.", tcell.ColorRed
+		ws.status, ws.details, ws.color = "Authentication failed", "Log in again.", tcell.ColorRed
 	}
 	return display{gen: gen, rows: [3]row{tcp, udp, ws}}
 }

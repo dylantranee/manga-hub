@@ -223,7 +223,7 @@ func TestF6StatePresentation(t *testing.T) {
 		{discussionclient.State{Connection: discussionclient.Connected, Membership: discussionclient.Leaving, Room: "general", Target: "one-piece"}, "Connected", "Leaving General. Next one-piece"},
 		{discussionclient.State{Connection: discussionclient.Disconnected, Err: "Can't reach the server.", Retry: true, DeliveryUncertain: true}, "Disconnected", "Can't reach the server. Retrying."},
 		{discussionclient.State{Connection: discussionclient.Disconnected, Err: "Discussion connection closed: websocket: close 1002 (protocol error)", Retry: true}, "Disconnected", "Lost connection to the server. Retrying."},
-		{discussionclient.State{Connection: discussionclient.AuthFailed}, string(discussionclient.AuthFailed), "Log in again."},
+		{discussionclient.State{Connection: discussionclient.AuthFailed}, "Authentication failed", "Log in again."},
 	} {
 		feed.update(notificationclient.State{}, tc.ws)
 		frame := show()
