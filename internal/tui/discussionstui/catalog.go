@@ -68,7 +68,7 @@ func (s *Screen) search() {
 				return
 			}
 			s.cancelCatalogSearch()
-			s.applySearch(found, err)
+			s.applySearch(query, found, err)
 			// Results take the focus from the search box so ↑/↓ pick a room.
 			if s.query.HasFocus() {
 				s.focus(s.rooms)
@@ -77,7 +77,7 @@ func (s *Screen) search() {
 	})
 }
 
-func (s *Screen) applySearch(found []api.Manga, err error) {
+func (s *Screen) applySearch(query string, found []api.Manga, err error) {
 	if err != nil {
 		var apiErr *api.Error
 		if errors.As(err, &apiErr) && apiErr.Status == http.StatusUnauthorized && s.deps.Expired != nil {
@@ -85,7 +85,7 @@ func (s *Screen) applySearch(found []api.Manga, err error) {
 			return
 		}
 		s.deps.Log.Debug("discussion catalog search failed", "err", err)
-		s.renderRooms(nil)
+		s.renderRooms(nil, false)
 		s.catalog.SetText("Catalog unavailable. General is still available.")
 		return
 	}
@@ -104,7 +104,9 @@ func (s *Screen) applySearch(found []api.Manga, err error) {
 		choices = append(choices, roomChoice{id: manga.ID, title: title})
 		s.titles[manga.ID] = title
 	}
-	s.renderRooms(choices)
+	// A search for something selects its first match; the full list keeps
+	// the room that was selected before.
+	s.renderRooms(choices, query != "")
 
 	// The line stays empty when rooms were found; it only reports problems.
 	var parts []string
@@ -117,7 +119,10 @@ func (s *Screen) applySearch(found []api.Manga, err error) {
 	s.catalog.SetText(strings.Join(parts, " "))
 }
 
-func (s *Screen) renderRooms(manga []roomChoice) {
+// renderRooms lists General and the manga rooms. The selection stays on the
+// room selected before, or on General; with firstMatch it moves to the first
+// manga room instead.
+func (s *Screen) renderRooms(manga []roomChoice, firstMatch bool) {
 	selected, _ := s.rooms.GetSelection()
 	previous := s.rows[selected].id
 	s.rooms.Clear()
@@ -131,9 +136,12 @@ func (s *Screen) renderRooms(manga []roomChoice) {
 	for i, choice := range manga {
 		row := i + 3
 		s.rows[row] = choice
-		if choice.id == previous {
+		if choice.id == previous && !firstMatch {
 			selected = row
 		}
+	}
+	if firstMatch && len(manga) > 0 {
+		selected = 3
 	}
 	s.paintRooms()
 	// tview keeps following the last row once it was visible, which would

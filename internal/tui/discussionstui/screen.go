@@ -236,7 +236,7 @@ func (s *Screen) resetView(run *loginRun) {
 	s.draft.SetText("")
 	s.catalog.SetText("")
 	s.titles = make(map[string]string)
-	s.renderRooms(nil)
+	s.renderRooms(nil, false)
 	s.render(discussionclient.Snapshot{State: discussionclient.State{
 		Connection: discussionclient.Inactive, Membership: discussionclient.NoRoom,
 	}})

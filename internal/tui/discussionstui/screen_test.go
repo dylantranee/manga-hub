@@ -371,8 +371,8 @@ func TestF4CatalogSearchAndGeneralDuringFailure(t *testing.T) {
 	if strings.Contains(page, "Reserved collision") || strings.Contains(page, "Invalid ID") || ui.screen.WSState().Room != "general" {
 		t.Fatal("catalog collision, invalid ID or search changed the current room")
 	}
-	// Results move focus from the search box to the room list.
-	ui.key(tcell.KeyDown)
+	// Results move focus from the search box to the room list, with the bar
+	// on the first match, so Enter joins it without moving off General first.
 	ui.key(tcell.KeyEnter)
 	ui.see(t, "# One Piece")
 	if ui.screen.WSState().Room != "one-piece" {
@@ -690,7 +690,7 @@ func TestF4KeyboardFlowPresenceLinesAndJoinedRoom(t *testing.T) {
 		return ui.background(t, "General") != ui.background(t, "MANGA")
 	})
 	// Shift+Tab reaches Search; Enter there hands focus back to the
-	// results, so Down then Enter joins the first manga room.
+	// results with the first match selected, so Enter joins it.
 	ui.key(tcell.KeyBacktab)
 	ui.typeText("piece")
 	ui.see(t, "Search: piece")
@@ -699,7 +699,6 @@ func TestF4KeyboardFlowPresenceLinesAndJoinedRoom(t *testing.T) {
 		ui.do(t, func() {})
 		return !strings.Contains(ui.visible(), "Searching the catalog")
 	})
-	ui.key(tcell.KeyDown)
 	ui.key(tcell.KeyEnter)
 	ui.see(t, "# One Piece")
 	if !ui.green(t, "One Piece") || ui.green(t, "General") {
