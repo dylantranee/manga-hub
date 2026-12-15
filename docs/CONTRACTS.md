@@ -181,7 +181,7 @@ The F4 TUI joins one room at a time. General uses `general`; manga rooms use the
 
 The TUI sends two ordered `leave` commands when it leaves a confirmed room. K03 processes commands from each connection in order, orders membership changes and event enqueue under the hub lock, and writes application events in FIFO order. The second command returns a private `not a member of room <id>` error after the earlier events from that membership. The client consumes that reply as confirmation, then may join the destination. A `left` broadcast alone cannot confirm departure because several connections may share the same username. A timeout or unexpected response invalidates the transition and the client does not automatically join the destination. This uses the existing messages and does not change the wire format.
 
-If a socket fails after accepting chat since its last confirmed leave, `State.DeliveryUncertain` is set until the next confirmed join. The screens do not show it: rejoining replays the room's last 50 messages, which shows whether a send arrived. Chat is never resent automatically.
+If a socket fails, chat sent just before may be lost. The TUI does not warn about it: rejoining replays the room's last 50 messages, which shows whether a send arrived. Chat is never resent automatically.
 
 ## gRPC catalog (`GRPC_ADDR`)
 

@@ -76,7 +76,7 @@ Restart TUI A, which was terminated in Act 3, and log in again as alice before o
 
 For the F6 fault check, join a room in F4 and open F6 before stopping the backend. TCP and WebSocket turn red (Disconnected), and F4 explains why. UDP still shows Subscribed, its last acknowledgement. Restart the backend: TCP and WebSocket return to Connected on their own, outside a room. Rejoin through F4, which replays the room's recent chat. Use F5 to unsubscribe and subscribe again so the restarted server records the current address.
 
-K05 was exercised on the built catalog, backend and TUI through Windows ConPTY on 12 Dec using isolated temporary databases. It covered F6 navigation, subscribe/unsubscribe, General and Berserk membership, backend loss and recovery, delivery uncertainty, F10, relogin, HTTP-triggered expiry, and Ctrl+C exit 0. ConPTY resizing clipped the Windows console output without reflowing the application in this environment. Automated simulated terminals verified F6 at 120×34, 100×18, 80×24 and 60×18, plus smaller clipping cases.
+K05 was exercised on the built catalog, backend and TUI through Windows ConPTY on 12 Dec using isolated temporary databases. It covered F6 navigation, subscribe/unsubscribe, General and Berserk membership, backend loss and recovery, delivery uncertainty (a warning removed on 15 Dec), F10, relogin, HTTP-triggered expiry, and Ctrl+C exit 0. ConPTY resizing clipped the Windows console output without reflowing the application in this environment. Automated simulated terminals verified F6 at 120×34, 100×18, 80×24 and 60×18, plus smaller clipping cases.
 
 ## Act 5: faults and persistence (Van, about 4 min)
 
