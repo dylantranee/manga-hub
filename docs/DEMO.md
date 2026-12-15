@@ -29,7 +29,7 @@ Arrange A and B side by side, with C, T1 and T2 visible. Stop `brew services` Re
 | Row | Do | Point out | Concept |
 |---|---|---|---|
 | F06-2 | Show T1 | The catalog is a separate process with its own SQLite (`db=./var/catalog.db`); the backend has no catalog database | gRPC service boundary |
-| F01-1 | In A, type `alice` / `alicepass1`, press Register, then Login | "Account alice created" (`POST`, 201), then the Manga Browser opens (`POST` login, 200 with a JWT). The password is stored as a bcrypt hash | HTTP methods, status codes, JWT |
+| F01-1 | In A, type `alice` / `alicepass1`, press Register, then Login | "Account alice created" (`POST`, 201), then the Manga Browser opens (`POST` login, 200 with a JWT). T2 logs one `request` line per call with its method, path and status, so every status code in this act shows there. The password is stored as a bcrypt hash | HTTP methods, status codes, JWT |
 | F01-2 | In B, log in as `alice` with a wrong password | A red error (401), and B stays on Login. Then log in correctly | Status codes |
 | F01-1 | In C, register and log in as `bob` / `bobpass12` | Second account for the privacy checks | |
 | F01-6 | In T6: `curl -i localhost:8080/api/library` | `401` with `{"error":{"code":"unauthorized","message":"missing bearer token"}}`. The TUI sends `Authorization: Bearer <JWT>` on every call; the server takes the user from the token (HS256, user ID and `is_admin` in its claims) | JWT |
