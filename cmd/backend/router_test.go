@@ -1095,3 +1095,28 @@ func TestDiscoveryReportsUnavailableCatalog(t *testing.T) {
 		}
 	}
 }
+
+func TestEveryRequestIsLoggedWithItsStatus(t *testing.T) {
+	var logs bytes.Buffer
+	h := newHarness(t, harnessOpts{Logs: &logs})
+	tok := h.token(t, false)
+	h.do("GET", "/api/library", "", "")
+	h.do("POST", "/api/auth/login", "", `{"username":"alice","password":"secret-pass"}`)
+	h.do("GET", "/api/manga?q=one", tok, "")
+	out := logs.String()
+	for _, want := range []string{
+		"msg=request method=GET path=/api/library status=401",
+		"msg=request method=POST path=/api/auth/login status=401",
+		"msg=request method=GET path=/api/manga status=200",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in logs:\n%s", want, out)
+		}
+	}
+	// Credentials and query text stay out of the log.
+	for _, secret := range []string{tok, "secret-pass", "q=one"} {
+		if strings.Contains(out, secret) {
+			t.Errorf("log contains %q:\n%s", secret, out)
+		}
+	}
+}

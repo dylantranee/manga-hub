@@ -4,6 +4,7 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"time"
 
 	"github.com/gin-gonic/gin"
 
@@ -30,7 +31,7 @@ type routerDeps struct {
 
 func newRouter(d routerDeps) *gin.Engine {
 	r := gin.New()
-	r.Use(logErrors(d.Log), gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, err any) {
+	r.Use(logRequests(d.Log), logErrors(d.Log), gin.CustomRecoveryWithWriter(io.Discard, func(c *gin.Context, err any) {
 		d.Log.Error("panic in handler", "method", c.Request.Method, "path", c.FullPath(), "panic", err)
 		httpx.Error(c, http.StatusInternalServerError, "internal", "internal error")
 	}))
@@ -51,6 +52,19 @@ func newRouter(d routerDeps) *gin.Engine {
 		discussiontransport.RegisterRoutes(r, requireUser)
 	}
 	return r
+}
+
+// logRequests logs one line per request once it is answered: method, path
+// without the query, status and duration. Headers, bodies and query text are
+// never logged, so tokens, passwords and search terms stay out of the log.
+// A WebSocket is logged when it closes.
+func logRequests(log *slog.Logger) gin.HandlerFunc {
+	return func(c *gin.Context) {
+		start := time.Now()
+		c.Next()
+		log.Info("request", "method", c.Request.Method, "path", c.Request.URL.Path,
+			"status", c.Writer.Status(), "duration", time.Since(start).Round(time.Microsecond))
+	}
 }
 
 // logErrors logs errors handlers attached with c.Error (internal failures that
