@@ -220,7 +220,7 @@ func TestF6StatePresentation(t *testing.T) {
 	}{
 		{discussionclient.State{Connection: discussionclient.Inactive}, "Inactive", ""},
 		{discussionclient.State{Connection: discussionclient.Connecting}, "Connecting", ""},
-		{discussionclient.State{Connection: discussionclient.Connected, Membership: discussionclient.NoRoom}, "Connected", "No room."},
+		{discussionclient.State{Connection: discussionclient.Connected, Membership: discussionclient.NoRoom}, "Connected", "Not in a room. Join one in F4."},
 		{discussionclient.State{Connection: discussionclient.Connected, Membership: discussionclient.Joining, Target: "one-piece"}, "Connected", "Joining one-piece"},
 		{discussionclient.State{Connection: discussionclient.Connected, Membership: discussionclient.Joined, Room: "general"}, "Connected", "Joined General"},
 		{discussionclient.State{Connection: discussionclient.Connected, Membership: discussionclient.Leaving, Room: "general", Target: "one-piece"}, "Connected", "Leaving General. Next one-piece"},

@@ -69,7 +69,7 @@ func displayState(gen uint64, loggedIn bool, state sources) display {
 	case discussionclient.Connecting:
 		ws.color = tcell.ColorYellow
 	case discussionclient.Connected:
-		ws.color, ws.details = tcell.ColorGreen, "No room."
+		ws.color, ws.details = tcell.ColorGreen, "Not in a room. Join one in F4."
 		switch state.ws.Membership {
 		case discussionclient.Joining:
 			ws.details = "Joining " + roomName(state.ws.Target)
