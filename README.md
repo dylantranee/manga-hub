@@ -90,10 +90,13 @@ On joining, the chat shows the room's last 50 messages, then who else is there (
 
 Problems appear in red on the line above Message, for example "Can't reach the server. Retrying." while the backend is down. After a reconnect, join the room again.
 
+Open **F6** after login for Connection Status. One row per protocol (TCP progress sync, UDP notifications, WebSocket discussion) shows the server address it talks to and its status in color. Rooms and problem details stay in F4 and F5. F6 reads immediately on entry and checks local state every 500 ms while visible, redrawing only when something changes.
+
+UDP has no connection: Subscribed means the server acknowledged the subscription, and Unconfirmed means no acknowledgement came, so alerts may still arrive. Use F5 to change the subscription and F4 to join or leave a room.
+
 ## Known limitations
 
 - **No admin screen in the TUI.** Chapter releases are made with `go run ./cmd/release` (see above). A release can only raise the chapter count.
-- **Connection Status (F6) is pending.** F4 shows WebSocket problems only, not the full connection state.
 - **Chat history cannot be deleted** from the TUI. Delete the backend database to clear it (this also removes accounts and libraries).
 - **No logout on the server.** F10 forgets the token in the TUI only; a token stays valid until it expires (`JWT_TTL`, default 24h).
 - **No way to remove a manga from a library** or to delete an account.

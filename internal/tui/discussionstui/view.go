@@ -135,9 +135,6 @@ func connectionStatus(st discussionclient.State) string {
 			parts = append(parts, "Retrying.")
 		}
 	}
-	if st.DeliveryUncertain {
-		parts = append(parts, "Recent messages may not have arrived.")
-	}
 	return strings.Join(parts, " ")
 }
 
@@ -149,8 +146,7 @@ func sentence(text string) string {
 }
 
 // renderFeedback writes the one red line above Message. While the socket is
-// down it explains why; otherwise it shows problems with the user's actions,
-// or the warning that recent chat may not have arrived.
+// down it explains why; otherwise it shows problems with the user's actions.
 func (s *Screen) renderFeedback(st discussionclient.State) {
 	message := connectionStatus(st)
 	if st.Connection == discussionclient.Connected {

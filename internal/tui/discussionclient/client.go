@@ -51,8 +51,6 @@ type State struct {
 	Retry      bool
 	SocketGen  uint64
 	RoomGen    uint64
-	// DeliveryUncertain warns about chat queued on a lost connection.
-	DeliveryUncertain bool
 }
 
 // Event is an entry in the current room's buffer: joined or left (someone
@@ -127,9 +125,6 @@ type Client struct {
 	events   []Event
 	members  []string
 	commands chan command
-	// An echo identifies an account, so it cannot clear this flag for one
-	// socket. The private leave barrier does prove K03 processed prior writes.
-	chatSinceBarrier bool
 }
 
 // New creates a client for one authenticated login.
@@ -229,7 +224,6 @@ func (c *Client) admitLocked(kind commandKind, target, text string) (bool, error
 		return false, ErrQueueFull
 	}
 	if kind == sendChat {
-		c.chatSinceBarrier = true
 		return false, nil
 	}
 	if cmd.kind == leaveRoom {
@@ -255,18 +249,12 @@ func (c *Client) setConnection(status Connection, err string, retry bool, comman
 	if status == Connected {
 		gen++
 	}
-	uncertain := c.state.DeliveryUncertain
-	if c.state.Connection == Connected && status == Disconnected {
-		uncertain = uncertain || c.chatSinceBarrier
-	}
 	c.state = State{
 		Connection: status, Membership: NoRoom, Err: err, Retry: retry,
 		SocketGen: gen, RoomGen: c.state.RoomGen + 1,
-		DeliveryUncertain: status != Inactive && uncertain,
 	}
 	c.events, c.members = nil, nil
 	c.commands = commands
-	c.chatSinceBarrier = false
 	c.mu.Unlock()
 	c.notify()
 }

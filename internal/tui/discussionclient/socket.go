@@ -270,7 +270,6 @@ func (c *Client) applyResponse(msg response, pending *transition) (bool, error) 
 		switch {
 		case pending != nil && pending.kind == leaveRoom && msg.Message == "not a member of room "+pending.room:
 			confirmed = true
-			c.chatSinceBarrier = false
 			if pending.target == "" {
 				s.Membership, s.Room, s.Err = NoRoom, "", ""
 				changed = true
@@ -289,7 +288,6 @@ func (c *Client) applyResponse(msg response, pending *transition) (bool, error) 
 		}
 		// The header confirms this client's own join, so it is not listed.
 		s.Membership, s.Room, s.Target, s.Err = Joined, msg.Room, "", ""
-		s.DeliveryUncertain = false
 		confirmed, changed = true, true
 	case s.Membership == Joined && msg.Room == s.Room && msg.Type == "members":
 		// Only the first list after joining is written to the chat; later

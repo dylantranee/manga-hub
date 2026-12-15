@@ -106,6 +106,9 @@ func (l *Login) register() {
 		}
 		l.deps.Log.Info("registered", "user_id", u.ID)
 		showSuccess(l.msg, "Account "+u.Username+" created. Press Login.")
+		// Focus the Login button (after the two fields) so Enter logs in.
+		l.form.SetFocus(2)
+		l.deps.Focus(l.form)
 	})
 }
 
