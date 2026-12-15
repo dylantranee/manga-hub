@@ -113,10 +113,17 @@ func displayState(gen uint64, loggedIn bool, state sources) display {
 }
 
 func tcpFeedback(state syncclient.State) string {
-	// syncclient prefixes established-stream errors with "read:". Match the
-	// Go socket operation, keeping scanner, dial and authentication reasons.
-	if state.Status == syncclient.Disconnected && (state.Err == "read: EOF" ||
-		state.Err == "connection closed" || strings.HasPrefix(state.Err, "read: read tcp ")) {
+	// syncclient prefixes established-stream errors with "read:". Only a
+	// closed or reset stream becomes the short message; timeouts and other
+	// socket, scanner, dial and authentication errors keep their reason.
+	if state.Status != syncclient.Disconnected {
+		return state.Err
+	}
+	if state.Err == "read: EOF" || state.Err == "connection closed" {
+		return "Lost connection to the server."
+	}
+	if strings.HasPrefix(state.Err, "read: read tcp ") &&
+		(strings.Contains(state.Err, "connection reset by peer") || strings.Contains(state.Err, "forcibly closed")) {
 		return "Lost connection to the server."
 	}
 	return state.Err

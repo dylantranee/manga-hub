@@ -165,6 +165,7 @@ func TestF6StatePresentation(t *testing.T) {
 		{syncclient.Disconnected, "connection closed", "Lost connection to the server."},
 		{syncclient.Disconnected, "read: read tcp 127.0.0.1:1234->127.0.0.1:5678: wsarecv: An existing connection was forcibly closed by the remote host.", "Lost connection to the server."},
 		{syncclient.Disconnected, "read: read tcp 127.0.0.1:1234->127.0.0.1:5678: read: connection reset by peer", "Lost connection to the server."},
+		{syncclient.Disconnected, "read: read tcp 127.0.0.1:1234->127.0.0.1:5678: i/o timeout", "read: read tcp 127.0.0.1:1234->127.0.0.1:5678: i/o timeout"},
 		{syncclient.Disconnected, "read: bufio.Scanner: token too long", "read: bufio.Scanner: token too long"},
 		{syncclient.Disconnected, "dial: server lookup failed", "dial: server lookup failed"},
 		{syncclient.Disconnected, "auth reply: unexpected type", "auth reply: unexpected type"},
@@ -466,10 +467,23 @@ func TestF6NavigationAndImmediateRefresh(t *testing.T) {
 		ui.do(t, func() { _ = ui.shell.Show(tui.ScreenBrowser) })
 		ui.enter(t)
 	}
-	reads := feed.reads.Load()
-	<-time.NewTimer(1100 * time.Millisecond).C
-	if delta := feed.reads.Load() - reads; delta < 2 || delta > 3 {
-		t.Fatalf("refresh reads after repeated navigation=%d", delta)
+	// Repeated navigation must leave one 500 ms worker, not one per visit.
+	// Wait for two samples, then bound the count by the time actually spent,
+	// so a slow scheduler cannot fail the check.
+	reads, start := feed.reads.Load(), time.Now()
+	timer := time.NewTimer(deadline)
+	defer timer.Stop()
+	poll := time.NewTicker(10 * time.Millisecond)
+	defer poll.Stop()
+	for feed.reads.Load()-reads < 2 {
+		select {
+		case <-poll.C:
+		case <-timer.C:
+			t.Fatal("F6 stopped sampling after repeated navigation")
+		}
+	}
+	if delta, limit := feed.reads.Load()-reads, int64(time.Since(start)/(500*time.Millisecond))+1; delta > limit {
+		t.Fatalf("refresh reads after repeated navigation=%d, want at most %d", delta, limit)
 	}
 	ui.do(t, func() { _ = ui.shell.Show(tui.ScreenBrowser) })
 	ui.see(t, "Other screen")

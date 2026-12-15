@@ -74,9 +74,18 @@ func (s *Screen) Name() string { return tui.ScreenStatus }
 // Root returns the frame that retains focus while F6 is visible.
 func (s *Screen) Root() tview.Primitive { return s.root }
 
-// OnShow renders a fresh snapshot immediately on the UI goroutine.
+// OnShow renders a fresh snapshot immediately on the UI goroutine. A read
+// that crosses a login change is retried, so a live session is not shown as
+// logged out. Only when the login keeps changing does it fall back to the
+// logged-out state, which never mixes values from two logins.
 func (s *Screen) OnShow() {
-	next, ok := s.snapshot()
+	var next display
+	ok := false
+	for range 3 {
+		if next, ok = s.snapshot(); ok {
+			break
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.closed {
