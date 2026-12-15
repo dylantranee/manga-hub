@@ -90,9 +90,9 @@ On joining, the chat shows the room's last 50 messages, then who else is there (
 
 Problems appear in red on the line above Message, for example "Can't reach the server. Retrying." while the backend is down. After a reconnect, join the room again.
 
-Open **F6** after login for Connection Status. The table shows TCP progress sync and its session ID, UDP notification subscription, and WebSocket discussion connection and room membership. It refreshes immediately on entry and samples local state every 500 ms while visible. Problems and possible chat delivery loss appear below the table. Long values become visible as space permits when the terminal is enlarged.
+Open **F6** after login for Connection Status. One row per protocol (TCP progress sync, UDP notifications, WebSocket discussion) shows its status in color and, in Details, the room joined or the reason for a problem, for example "Can't reach the server. Retrying." F6 reads immediately on entry and checks local state every 500 ms while visible, redrawing only when something changes.
 
-UDP subscription does not guarantee server availability. Subscribed records a received acknowledgement, while Unconfirmed means alerts may still arrive. Use F5 to change the subscription and F4 to join or leave a room. Brief transitions can complete between F6 samples.
+UDP has no connection: Subscribed means the server acknowledged the subscription, and Unconfirmed means no acknowledgement came, so alerts may still arrive. Use F5 to change the subscription and F4 to join or leave a room.
 
 ## Known limitations
 

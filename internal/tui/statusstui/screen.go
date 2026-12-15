@@ -41,10 +41,8 @@ type Screen struct {
 	shown   display
 
 	// Widgets and layout state belong to the UI goroutine.
-	root     *tview.Flex
-	table    *tview.Table
-	feedback *tview.TextView
-	notes    *tview.TextView
+	root  *tview.Flex
+	table *tview.Table
 }
 
 // New builds the screen and starts its guarded 500 ms local refresh worker.

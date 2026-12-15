@@ -116,12 +116,12 @@ func has(t *testing.T, text string, wants ...string) {
 
 func hasStatus(t *testing.T, frame, protocol, want string) {
 	t.Helper()
-	// At the normal widths used by these assertions the protocol column is
-	// 24 cells, followed by a gap and the 21-cell status column.
+	// Inside the frame, Protocol takes 9 cells, Feature 13 and Status 21,
+	// with one cell between columns.
 	for _, line := range strings.Split(frame, "\n") {
 		cells := []rune(line)
-		if len(cells) >= 47 && strings.TrimSpace(string(cells[1:25])) == protocol {
-			if got := strings.TrimSpace(string(cells[26:47])); got != want {
+		if len(cells) >= 46 && strings.TrimSpace(string(cells[1:10])) == protocol {
+			if got := strings.TrimSpace(string(cells[25:46])); got != want {
 				t.Fatalf("%s status=%q, want %q in\n%s", protocol, got, want, frame)
 			}
 			return
@@ -130,131 +130,169 @@ func hasStatus(t *testing.T, frame, protocol, want string) {
 	t.Fatalf("missing protocol row %q in\n%s", protocol, frame)
 }
 
+// detailsOf returns the Details cell of the protocol's row.
+func detailsOf(t *testing.T, frame, protocol string) string {
+	t.Helper()
+	for _, line := range strings.Split(frame, "\n") {
+		cells := []rune(line)
+		if len(cells) >= 48 && strings.TrimSpace(string(cells[1:10])) == protocol {
+			return strings.Trim(string(cells[47:]), " ║│")
+		}
+	}
+	t.Fatalf("missing protocol row %q in\n%s", protocol, frame)
+	return ""
+}
+
 func TestF6StatePresentation(t *testing.T) {
 	session := tui.NewSession()
 	ev := login(session)
 	feed := &snapshots{}
-	app := tview.NewApplication()
-	screen := statusstui.New(statusstui.Deps{Session: session, Dispatch: tui.NewDispatcher(app), UDPState: feed.udpState, WSState: feed.wsState})
+	screen := statusstui.New(statusstui.Deps{Session: session, Dispatch: tui.NewDispatcher(tview.NewApplication()), UDPState: feed.udpState, WSState: feed.wsState})
 	defer screen.Close()
 	sim := tcell.NewSimulationScreen("UTF-8")
 	check(t, sim.Init())
 	defer sim.Fini()
-	tcpCases := []struct {
-		state syncclient.Status
-		label string
-	}{
-		{syncclient.Disconnected, "Disconnected"}, {syncclient.Connecting, "Connecting"},
-		{syncclient.Connected, "Connected"}, {syncclient.AuthFailed, "Authentication failed"},
-	}
-	for _, tc := range tcpCases {
-		session.SetSyncState(ev.Gen, syncclient.State{Status: tc.state, SessionID: "s_current", Err: "TCP test failure"})
-		screen.OnShow()
-		text := draw(sim, screen.Root(), 120, 18)
-		hasStatus(t, text, "TCP - Progress Sync", tc.label)
-		has(t, text, "TCP test failure")
-		if strings.Contains(text, "s_current") != (tc.state == syncclient.Connected) {
-			t.Fatal("session ID shown outside Connected")
+	show := func() string { screen.OnShow(); return draw(sim, screen.Root(), 120, 18) }
+
+	session.SetSyncState(ev.Gen, syncclient.State{Status: syncclient.Connected, SessionID: "s_hidden"})
+	frame := show()
+	has(t, frame, "Connection Status", "Protocol", "Feature", "Status", "Details",
+		"Progress sync", "Notifications", "Discussion")
+	for _, gone := range []string{"s_hidden", "—", " - ", "does not guarantee", "Status updates automatically", "may not have arrived"} {
+		if strings.Contains(frame, gone) {
+			t.Fatalf("%q shown in\n%s", gone, frame)
 		}
 	}
+
 	for _, tc := range []struct {
-		state     syncclient.Status
-		err, want string
-	}{
-		{syncclient.Disconnected, "read: EOF", "Lost connection to the server."},
-		{syncclient.Disconnected, "connection closed", "Lost connection to the server."},
-		{syncclient.Disconnected, "read: read tcp 127.0.0.1:1234->127.0.0.1:5678: wsarecv: An existing connection was forcibly closed by the remote host.", "Lost connection to the server."},
-		{syncclient.Disconnected, "read: read tcp 127.0.0.1:1234->127.0.0.1:5678: read: connection reset by peer", "Lost connection to the server."},
-		{syncclient.Disconnected, "read: read tcp 127.0.0.1:1234->127.0.0.1:5678: i/o timeout", "read: read tcp 127.0.0.1:1234->127.0.0.1:5678: i/o timeout"},
-		{syncclient.Disconnected, "read: bufio.Scanner: token too long", "read: bufio.Scanner: token too long"},
-		{syncclient.Disconnected, "dial: server lookup failed", "dial: server lookup failed"},
-		{syncclient.Disconnected, "auth reply: unexpected type", "auth reply: unexpected type"},
-		{syncclient.AuthFailed, "progress sync: token rejected", "progress sync: token rejected"},
-		{syncclient.Connected, "read: EOF", "read: EOF"},
-	} {
-		session.SetSyncState(ev.Gen, syncclient.State{Status: tc.state, Err: tc.err})
-		screen.OnShow()
-		text := draw(sim, screen.Root(), 160, 18)
-		has(t, text, tc.want)
-		if tc.err != tc.want && strings.Contains(text, tc.err) {
-			t.Fatal("raw socket diagnostic shown beside concise feedback")
-		}
-	}
-	session.SetSyncState(ev.Gen, syncclient.State{Status: syncclient.AuthFailed, Err: "TCP test failure"})
-	udpCases := []struct {
-		state         notificationclient.Status
+		state         syncclient.Status
+		err           string
 		label, detail string
 	}{
-		{notificationclient.Inactive, "Inactive", "No notification session."},
-		{notificationclient.Unsubscribed, "Unsubscribed", "Notifications are off."},
-		{notificationclient.Subscribing, "Subscribing", "Waiting for subscription acknowledgement."},
-		{notificationclient.Subscribed, "Subscribed", "Subscription acknowledged."},
-		{notificationclient.Unsubscribing, "Unsubscribing", "Waiting for unsubscribe acknowledgement."},
-		{notificationclient.Unconfirmed, "Unconfirmed", "Subscription uncertain. Alerts may arrive."},
-		{notificationclient.Unavailable, "Unavailable", "UDP unavailable."},
-	}
-	for _, tc := range udpCases {
-		feed.update(notificationclient.State{Status: tc.state, Err: "UDP unavailable. Press S to try again."}, discussionclient.State{Connection: discussionclient.Inactive})
-		screen.OnShow()
-		text := draw(sim, screen.Root(), 140, 18)
-		hasStatus(t, text, "UDP - Notifications", tc.label)
-		has(t, text, tc.detail, "Open F5 to retry.", "UDP subscription does not guarantee server availability.")
-		if strings.Count(text, "UDP unavailable.") != 1 {
-			t.Fatal("UDP error repeated")
-		}
-	}
-	feed.update(notificationclient.State{
-		Status: notificationclient.Unconfirmed,
-		Err:    "No UDP acknowledgement. Press S or U to try again.",
-	}, discussionclient.State{
-		Connection: discussionclient.Disconnected, Retry: true,
-		Err: "Lost connection to the server.",
-	})
-	screen.OnShow()
-	text := draw(sim, screen.Root(), 120, 18)
-	has(t, text, "Unconfirmed", "Alerts may arrive.", "No UDP acknowledgement.", "Open F5 to retry.", "Retrying.")
-	if strings.Count(text, "No UDP acknowledgement.") != 1 || strings.Count(text, "Lost connection to the server.") != 1 {
-		t.Fatal("timeout or connection error repeated")
-	}
-	_, _, style, _ := sim.GetContent(1, 6)
-	foreground, _, _ := style.Decompose()
-	if foreground != tcell.ColorYellow {
-		t.Fatalf("acknowledgement uncertainty color=%v, want yellow", foreground)
-	}
-	for _, connection := range []discussionclient.Connection{
-		discussionclient.Inactive, discussionclient.Connecting, discussionclient.Connected,
-		discussionclient.Disconnected, discussionclient.AuthFailed,
+		{syncclient.Connecting, "", "Connecting", ""},
+		{syncclient.Connected, "", "Connected", ""},
+		{syncclient.AuthFailed, "progress sync: token rejected", "Authentication failed", "Log in again."},
+		{syncclient.Disconnected, "", "Disconnected", ""},
+		{syncclient.Disconnected, "dial: dial tcp [::1]:9090: connect: connection refused", "Disconnected", "Can't reach the server. Retrying."},
+		{syncclient.Disconnected, "read: EOF", "Disconnected", "Lost connection to the server. Retrying."},
+		{syncclient.Disconnected, "connection closed", "Disconnected", "Lost connection to the server. Retrying."},
+		{syncclient.Disconnected, "read: read tcp 127.0.0.1:1234->127.0.0.1:5678: read: connection reset by peer", "Disconnected", "Lost connection to the server. Retrying."},
+		{syncclient.Disconnected, "read: read tcp 127.0.0.1:1234->127.0.0.1:5678: wsarecv: An existing connection was forcibly closed by the remote host.", "Disconnected", "Lost connection to the server. Retrying."},
+		{syncclient.Disconnected, "read: read tcp 127.0.0.1:1234->127.0.0.1:5678: i/o timeout", "Disconnected", "The server stopped responding. Retrying."},
+		{syncclient.Disconnected, "read: bufio.Scanner: token too long", "Disconnected", "Progress sync failed. Retrying."},
 	} {
-		feed.update(notificationclient.State{}, discussionclient.State{
-			Connection: connection, Membership: discussionclient.NoRoom,
-			Retry: connection == discussionclient.Disconnected, DeliveryUncertain: true,
-		})
-		screen.OnShow()
-		text := draw(sim, screen.Root(), 120, 18)
-		hasStatus(t, text, "WebSocket - Discussion", string(connection))
-		has(t, text, "Recent messages may not have arrived.")
-		if connection == discussionclient.Disconnected {
-			has(t, text, "Retrying.")
+		session.SetSyncState(ev.Gen, syncclient.State{Status: tc.state, Err: tc.err})
+		frame := show()
+		hasStatus(t, frame, "TCP", tc.label)
+		if got := detailsOf(t, frame, "TCP"); got != tc.detail {
+			t.Fatalf("TCP %q details=%q, want %q", tc.err, got, tc.detail)
 		}
 	}
+
 	for _, tc := range []struct {
-		member discussionclient.Membership
-		detail string
+		state         notificationclient.Status
+		err           string
+		label, detail string
 	}{
-		{discussionclient.NoRoom, "No room."}, {discussionclient.Joining, "Joining one-piece"},
-		{discussionclient.Joined, "Joined General"}, {discussionclient.Leaving, "Leaving General. Next one-piece"},
+		{notificationclient.Inactive, "", "Inactive", ""},
+		{notificationclient.Unsubscribed, "", "Unsubscribed", ""},
+		{notificationclient.Subscribing, "", "Subscribing", ""},
+		{notificationclient.Subscribed, "", "Subscribed", ""},
+		{notificationclient.Unsubscribing, "", "Unsubscribing", ""},
+		{notificationclient.Unconfirmed, "", "Unconfirmed", "Alerts may arrive."},
+		{notificationclient.Unconfirmed, "No UDP acknowledgement. Press S or U to try again.", "Unconfirmed", "No UDP acknowledgement. Open F5 to retry. Alerts may arrive."},
+		{notificationclient.Unavailable, "UDP unavailable. Press S to try again.", "Unavailable", "UDP unavailable. Open F5 to retry."},
 	} {
-		feed.update(notificationclient.State{}, discussionclient.State{Connection: discussionclient.Connected, Membership: tc.member, Room: "general", Target: "one-piece"})
-		screen.OnShow()
-		has(t, draw(sim, screen.Root(), 120, 18), tc.detail)
+		feed.update(notificationclient.State{Status: tc.state, Err: tc.err}, discussionclient.State{Connection: discussionclient.Inactive})
+		frame := show()
+		hasStatus(t, frame, "UDP", tc.label)
+		if got := detailsOf(t, frame, "UDP"); got != tc.detail {
+			t.Fatalf("UDP %v details=%q, want %q", tc.state, got, tc.detail)
+		}
 	}
+
+	for _, tc := range []struct {
+		ws            discussionclient.State
+		label, detail string
+	}{
+		{discussionclient.State{Connection: discussionclient.Inactive}, "Inactive", ""},
+		{discussionclient.State{Connection: discussionclient.Connecting}, "Connecting", ""},
+		{discussionclient.State{Connection: discussionclient.Connected, Membership: discussionclient.NoRoom}, "Connected", "No room."},
+		{discussionclient.State{Connection: discussionclient.Connected, Membership: discussionclient.Joining, Target: "one-piece"}, "Connected", "Joining one-piece"},
+		{discussionclient.State{Connection: discussionclient.Connected, Membership: discussionclient.Joined, Room: "general"}, "Connected", "Joined General"},
+		{discussionclient.State{Connection: discussionclient.Connected, Membership: discussionclient.Leaving, Room: "general", Target: "one-piece"}, "Connected", "Leaving General. Next one-piece"},
+		{discussionclient.State{Connection: discussionclient.Disconnected, Err: "Can't reach the server.", Retry: true, DeliveryUncertain: true}, "Disconnected", "Can't reach the server. Retrying."},
+		{discussionclient.State{Connection: discussionclient.Disconnected, Err: "Discussion connection closed: websocket: close 1002 (protocol error)", Retry: true}, "Disconnected", "Lost connection to the server. Retrying."},
+		{discussionclient.State{Connection: discussionclient.AuthFailed}, string(discussionclient.AuthFailed), "Log in again."},
+	} {
+		feed.update(notificationclient.State{}, tc.ws)
+		frame := show()
+		hasStatus(t, frame, "WebSocket", tc.label)
+		if got := detailsOf(t, frame, "WebSocket"); got != tc.detail {
+			t.Fatalf("WebSocket %+v details=%q, want %q", tc.ws, got, tc.detail)
+		}
+	}
+}
+
+func TestF6ColorsOnlyTheStatusColumn(t *testing.T) {
+	session := tui.NewSession()
+	ev := login(session)
+	session.SetSyncState(ev.Gen, syncclient.State{Status: syncclient.Disconnected, Err: "read: EOF"})
+	feed := &snapshots{
+		udp: notificationclient.State{Status: notificationclient.Subscribed},
+		ws:  discussionclient.State{Connection: discussionclient.Connected, Membership: discussionclient.Joined, Room: "general"},
+	}
+	screen := statusstui.New(statusstui.Deps{Session: session, Dispatch: tui.NewDispatcher(tview.NewApplication()), UDPState: feed.udpState, WSState: feed.wsState})
+	defer screen.Close()
+	sim := tcell.NewSimulationScreen("UTF-8")
+	check(t, sim.Init())
+	defer sim.Fini()
+	screen.OnShow()
+	draw(sim, screen.Root(), 120, 18)
+	for _, tc := range []struct {
+		text  string
+		color tcell.Color
+	}{
+		{"Protocol", tcell.ColorYellow}, {"Details", tcell.ColorYellow},
+		{"Disconnected", tcell.ColorRed}, {"Subscribed", tcell.ColorGreen}, {"Connected", tcell.ColorGreen},
+		{"Lost connection", tview.Styles.PrimaryTextColor}, {"Joined General", tview.Styles.PrimaryTextColor},
+		{"Progress sync", tview.Styles.PrimaryTextColor}, {"WebSocket", tview.Styles.PrimaryTextColor},
+	} {
+		if got := cellColor(t, sim, tc.text); got != tc.color {
+			t.Fatalf("%s color=%v, want %v", tc.text, got, tc.color)
+		}
+	}
+}
+
+// cellColor returns the foreground color of the first cell of the first
+// occurrence of text on the simulated screen.
+func cellColor(t *testing.T, sim tcell.SimulationScreen, text string) tcell.Color {
+	t.Helper()
+	cells, width, height := sim.GetContents()
+	for y := 0; y < height; y++ {
+		var line []rune
+		for _, cell := range cells[y*width : (y+1)*width] {
+			r := ' '
+			if len(cell.Runes) > 0 {
+				r = cell.Runes[0]
+			}
+			line = append(line, r)
+		}
+		if index := strings.Index(string(line), text); index >= 0 {
+			x := len([]rune(string(line)[:index]))
+			foreground, _, _ := cells[y*width+x].Style.Decompose()
+			return foreground
+		}
+	}
+	t.Fatalf("missing %q", text)
+	return tcell.ColorDefault
 }
 
 func TestF6LayoutAndSafeText(t *testing.T) {
 	session := tui.NewSession()
 	ev := login(session)
-	feed := &snapshots{ws: discussionclient.State{Connection: discussionclient.Connected, Membership: discussionclient.Joined, Room: "[red]漫画-room-with-a-long-identifier-123456789"}}
-	session.SetSyncState(ev.Gen, syncclient.State{Status: syncclient.Connected, SessionID: "s_abcdefghijklmnopqrstuvwxyz0123456789", Err: "[green]unsafe\x1b\nline\t文字"})
+	feed := &snapshots{ws: discussionclient.State{Connection: discussionclient.Connected, Membership: discussionclient.Joined, Room: "[red]漫画-room\x1b\nwith\ta-long-identifier-123456789"}}
+	session.SetSyncState(ev.Gen, syncclient.State{Status: syncclient.Connected})
 	screen := statusstui.New(statusstui.Deps{Session: session, Dispatch: tui.NewDispatcher(tview.NewApplication()), UDPState: feed.udpState, WSState: feed.wsState})
 	defer screen.Close()
 	sim := tcell.NewSimulationScreen("UTF-8")
@@ -267,60 +305,17 @@ func TestF6LayoutAndSafeText(t *testing.T) {
 	for _, size := range [][2]int{{120, 34}, {100, 18}, {80, 24}, {60, 18}, {32, 10}, {10, 4}} {
 		text := draw(sim, screen.Root(), size[0], size[1])
 		if size[0] >= 60 {
-			has(t, text, "Connection Status", "Protocol", "Status", "Details", "Connected")
+			has(t, text, "Connection Status", "Protocol", "Feature", "Status", "Details", "Connected")
 		}
 		if strings.ContainsRune(text, '\x1b') {
 			t.Fatal("terminal escape retained")
 		}
 	}
-	text := draw(sim, screen.Root(), 160, 24)
-	has(t, text, "s_abcdefghijklmnopqrstuvwxyz0123456789", "[red]漫画-room-with-a-long-identifier-123456789", "[green]unsafe line 文字")
-	if strings.Count(text, "unsafe") != 1 || strings.Contains(text, "F6 Status") {
-		t.Fatal("duplicate error or footer")
-	}
-	// Check actual cell colors, including a markup-like room name.
-	cells, width, _ := sim.GetContents()
-	for _, tc := range []struct {
-		text  string
-		color tcell.Color
-	}{{"Protocol", tcell.ColorYellow}, {"Connected", tcell.ColorGreen}, {"[red]", tcell.ColorGreen}, {"[green]", tcell.ColorRed}} {
-		found := false
-		for y := 0; y < 24; y++ {
-			var line strings.Builder
-			for _, cell := range cells[y*width : (y+1)*width] {
-				for _, r := range cell.Runes {
-					line.WriteRune(r)
-				}
-			}
-			if index := strings.Index(line.String(), tc.text); index >= 0 {
-				foreground, _, _ := cells[y*width+index].Style.Decompose()
-				if foreground != tc.color {
-					t.Fatalf("%s color=%v want %v", tc.text, foreground, tc.color)
-				}
-				found = true
-				break
-			}
-		}
-		if !found {
-			t.Fatalf("missing colored text %s", tc.text)
-		}
-	}
-	// Six inner rows fit the table and two feedback lines, leaving no room
-	// for the explanatory notes. Both problems must remain visible.
-	session.SetSyncState(ev.Gen, syncclient.State{Status: syncclient.Disconnected, Err: "Progress sync failed."})
-	feed.update(notificationclient.State{Status: notificationclient.Unsubscribed}, discussionclient.State{
-		Connection: discussionclient.Disconnected, DeliveryUncertain: true,
-	})
-	screen.OnShow()
-	short := draw(sim, screen.Root(), 120, 8)
-	hasStatus(t, short, "TCP - Progress Sync", "Disconnected")
-	hasStatus(t, short, "WebSocket - Discussion", "Disconnected")
-	has(t, short, "Progress sync failed.", "Recent messages may not have arrived.")
-	if strings.Contains(short, "UDP subscription does not guarantee") || strings.Contains(short, "Status updates automatically.") {
-		t.Fatal("notes displaced constrained-height feedback")
-	}
-	has(t, draw(sim, screen.Root(), 120, 18), "Progress sync failed.", "Recent messages may not have arrived.",
-		"UDP subscription does not guarantee server availability.", "Status updates automatically.")
+	has(t, draw(sim, screen.Root(), 160, 24), "Joined [red]漫画-room with a-long-identifier-123456789")
+}
+
+func joined(room string) discussionclient.State {
+	return discussionclient.State{Connection: discussionclient.Connected, Membership: discussionclient.Joined, Room: room}
 }
 
 type captured struct {
@@ -454,15 +449,15 @@ func TestF6NavigationAndImmediateRefresh(t *testing.T) {
 			t.Error("F6 allowed before login")
 		}
 	})
-	ev := login(ui.session)
-	ui.session.SetSyncState(ev.Gen, syncclient.State{Status: syncclient.Connected, SessionID: "s_immediate"})
+	login(ui.session)
+	feed.update(notificationclient.State{}, joined("immediate-room"))
 	ui.do(t, func() {
 		ui.shell.HandleKey(tcell.NewEventKey(tcell.KeyF6, 0, tcell.ModNone))
 		if ui.app.GetFocus() != ui.screen.Root() {
 			t.Error("F6 root did not retain focus")
 		}
 	})
-	ui.see(t, "s_immediate")
+	ui.see(t, "Joined immediate-room")
 	for range 8 {
 		ui.do(t, func() { _ = ui.shell.Show(tui.ScreenBrowser) })
 		ui.enter(t)
@@ -503,10 +498,10 @@ func TestF6NavigationAndImmediateRefresh(t *testing.T) {
 func TestF6AutomaticRefresh(t *testing.T) {
 	feed := &snapshots{}
 	ui := newTerminal(t, feed)
-	ev := login(ui.session)
+	login(ui.session)
 	ui.enter(t)
-	ui.session.SetSyncState(ev.Gen, syncclient.State{Status: syncclient.Connected, SessionID: "s_automatic"})
-	ui.see(t, "s_automatic")
+	feed.update(notificationclient.State{}, joined("automatic-room"))
+	ui.see(t, "Joined automatic-room")
 	calls := ui.dispatch.calls.Load()
 	<-time.NewTimer(1100 * time.Millisecond).C
 	if ui.dispatch.calls.Load() != calls {
@@ -522,10 +517,10 @@ func TestF6VisibilityAndCoalescing(t *testing.T) {
 	ev := login(ui.session)
 	ui.enter(t)
 	ui.dispatch.hold.Store(true)
-	ui.session.SetSyncState(ev.Gen, syncclient.State{Status: syncclient.Connected, SessionID: "s_pending"})
+	feed.update(notificationclient.State{}, joined("pending-room"))
 	callback := await(t, ui.dispatch.queue)
 	calls := ui.dispatch.calls.Load()
-	ui.session.SetSyncState(ev.Gen, syncclient.State{Status: syncclient.Connected, SessionID: "s_latest"})
+	feed.update(notificationclient.State{}, joined("latest-room"))
 	<-time.NewTimer(1100 * time.Millisecond).C
 	if ui.dispatch.calls.Load() != calls {
 		t.Fatal("more than one pending callback")
@@ -540,9 +535,9 @@ func TestF6VisibilityAndCoalescing(t *testing.T) {
 	ui.see(t, "Other screen")
 	ui.dispatch.hold.Store(false)
 	ui.enter(t)
-	ui.see(t, "s_latest")
-	ui.session.SetSyncState(ev.Gen, syncclient.State{Status: syncclient.Disconnected, Err: "slot released"})
-	ui.see(t, "slot released")
+	ui.see(t, "Joined latest-room")
+	ui.session.SetSyncState(ev.Gen, syncclient.State{Status: syncclient.Disconnected, Err: "read: EOF"})
+	ui.see(t, "Lost connection to the server.")
 }
 
 func TestF6LoginIsolation(t *testing.T) {
@@ -551,19 +546,19 @@ func TestF6LoginIsolation(t *testing.T) {
 	old := login(ui.session)
 	ui.enter(t)
 	ui.dispatch.hold.Store(true)
-	ui.session.SetSyncState(old.Gen, syncclient.State{Status: syncclient.Connected, SessionID: "old_login"})
+	ui.session.SetSyncState(old.Gen, syncclient.State{Status: syncclient.Disconnected, Err: "dial: refused"})
 	callback := await(t, ui.dispatch.queue)
 	ui.do(t, func() {
 		ui.session.Logout()
 		_ = ui.shell.Show(tui.ScreenLogin)
 		fresh := login(ui.session)
-		ui.session.SetSyncState(fresh.Gen, syncclient.State{Status: syncclient.Connected, SessionID: "fresh_login"})
-		ui.session.SetSyncState(old.Gen, syncclient.State{Status: syncclient.Connected, SessionID: "obsolete"})
+		ui.session.SetSyncState(fresh.Gen, syncclient.State{Status: syncclient.AuthFailed})
+		ui.session.SetSyncState(old.Gen, syncclient.State{Status: syncclient.Disconnected, Err: "read: EOF"})
 		_ = ui.shell.Show(tui.ScreenStatus)
 		callback()
 	})
-	text := ui.see(t, "fresh_login")
-	if strings.Contains(text, "old_login") || strings.Contains(text, "obsolete") {
+	text := ui.see(t, "Authentication failed")
+	if strings.Contains(text, "Can't reach") || strings.Contains(text, "Lost connection") {
 		t.Fatal("stale login rendered")
 	}
 	ui.dispatch.hold.Store(false)
@@ -575,14 +570,14 @@ func TestF6CloseWithPendingRefresh(t *testing.T) {
 	ev := login(ui.session)
 	ui.enter(t)
 	ui.dispatch.hold.Store(true)
-	ui.session.SetSyncState(ev.Gen, syncclient.State{Status: syncclient.Connected, SessionID: "closed_value"})
+	ui.session.SetSyncState(ev.Gen, syncclient.State{Status: syncclient.AuthFailed})
 	callback := await(t, ui.dispatch.queue)
 	closed := make(chan struct{})
 	go func() { ui.screen.Close(); close(closed) }()
 	await(t, closed)
 	ui.do(t, callback)
 	ui.do(t, func() { ui.screen.OnShow() })
-	if strings.Contains(ui.sim.frame.Load().(string), "closed_value") {
+	if strings.Contains(ui.sim.frame.Load().(string), "Authentication failed") {
 		t.Fatal("callback mutated closed widgets")
 	}
 	ui.stop(t)
@@ -630,7 +625,7 @@ func TestF6DiscardsReadAcrossNavigationAndLogin(t *testing.T) {
 		t.Run(scenario, func(t *testing.T) {
 			session := tui.NewSession()
 			old := login(session)
-			session.SetSyncState(old.Gen, syncclient.State{Status: syncclient.Connected, SessionID: "old_session"})
+			session.SetSyncState(old.Gen, syncclient.State{Status: syncclient.Connected})
 			entered, release, completed := make(chan struct{}), make(chan struct{}), make(chan struct{}, 1)
 			var releaseOnce sync.Once
 			unblock := func() { releaseOnce.Do(func() { close(release) }) }
@@ -663,9 +658,9 @@ func TestF6DiscardsReadAcrossNavigationAndLogin(t *testing.T) {
 			check(t, sim.Init())
 			t.Cleanup(sim.Fini)
 			screen.OnShow()
-			has(t, draw(sim, screen.Root(), 120, 18), "old_session")
+			hasStatus(t, draw(sim, screen.Root(), 120, 18), "TCP", "Connected")
 			// The worker captures a different TCP value before blocking in UDP.
-			session.SetSyncState(old.Gen, syncclient.State{Status: syncclient.Connected, SessionID: "pending_session"})
+			session.SetSyncState(old.Gen, syncclient.State{Status: syncclient.AuthFailed})
 			screen.Root().Focus(func(tview.Primitive) {})
 			await(t, entered)
 			if scenario == "navigation away" {
@@ -675,7 +670,7 @@ func TestF6DiscardsReadAcrossNavigationAndLogin(t *testing.T) {
 				// of visibility. The screen stays open throughout the assertions.
 				session.Logout()
 				fresh := login(session)
-				session.SetSyncState(fresh.Gen, syncclient.State{Status: syncclient.Connected, SessionID: "new_session"})
+				session.SetSyncState(fresh.Gen, syncclient.State{Status: syncclient.Connecting})
 			}
 			unblock()
 			await(t, completed)
@@ -687,7 +682,7 @@ func TestF6DiscardsReadAcrossNavigationAndLogin(t *testing.T) {
 					t.Fatal("hidden changed snapshot was dispatched")
 				case <-timer.C:
 				}
-				has(t, draw(sim, screen.Root(), 120, 18), "old_session")
+				hasStatus(t, draw(sim, screen.Root(), 120, 18), "TCP", "Connected")
 				if reads.Load() != 2 {
 					t.Fatal("sampling continued after navigation away")
 				}
@@ -700,8 +695,8 @@ func TestF6DiscardsReadAcrossNavigationAndLogin(t *testing.T) {
 				callback := await(t, dispatch.queue)
 				callback()
 				frame := draw(sim, screen.Root(), 120, 18)
-				has(t, frame, "new_session")
-				if strings.Contains(frame, "pending_session") || strings.Contains(frame, "old_session") {
+				hasStatus(t, frame, "TCP", "Connecting")
+				if strings.Contains(frame, "Authentication failed") {
 					t.Fatal("crossed-generation sample reached the display")
 				}
 			}
@@ -729,7 +724,7 @@ func TestF6ConcurrentStateChanges(t *testing.T) {
 		ui.do(t, func() { _ = ui.shell.Show(tui.ScreenBrowser); _ = ui.shell.Show(tui.ScreenStatus) })
 	}
 	await(t, done)
-	has(t, ui.see(t, "concurrent"), "Joined General")
+	hasStatus(t, ui.see(t, "Joined General"), "TCP", "Connected")
 }
 
 func TestF6RealReadersAndSessionExpiry(t *testing.T) {
