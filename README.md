@@ -82,6 +82,14 @@ go test ./...
 go test -race ./...
 ```
 
+## Benchmarks
+
+```sh
+scripts/bench.sh   # throwaway stack on its own ports and databases; needs redis-server
+```
+
+Measures the Redis cache hit rate and HIT/MISS latency, and TCP, UDP and WebSocket delivery latency. Method and results: [docs/BENCHMARKS.md](docs/BENCHMARKS.md).
+
 ## Live discussion
 
 After login, open **F4**. Pick a room with **↑/↓** and press **Enter** to join it. General works even if the catalog is down. To find a manga room, press **Shift+Tab** to reach Search, type a title or author and press **Enter**; the cursor returns to the results. After joining, the cursor moves to Message: type and press **Enter** to send. **Tab** moves between Search, the room list, the chat and Message; with the chat focused, **↑/↓** scroll it. **Ctrl+L** leaves the room.
