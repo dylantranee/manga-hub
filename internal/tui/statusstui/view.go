@@ -182,9 +182,8 @@ func (s *Screen) build() {
 }
 
 var (
-	headers  = [4]string{"Protocol", "Feature", "Status", "Details"}
+	headers  = [5]string{"Protocol", "Feature", "Server", "Status", "Details"}
 	labels   = [3][2]string{{"TCP", "Progress sync"}, {"UDP", "Notifications"}, {"WebSocket", "Discussion"}}
-	widths   = [3]int{9, 13, 21} // Protocol, Feature, Status; Details takes the rest
 	plainRow = tview.Styles.PrimaryTextColor
 )
 
@@ -196,8 +195,9 @@ func (s *Screen) render(next display) {
 	for i, row := range next.rows {
 		s.table.SetCell(i+1, 0, tview.NewTableCell(labels[i][0]).SetTextColor(plainRow).SetSelectable(false))
 		s.table.SetCell(i+1, 1, tview.NewTableCell(labels[i][1]).SetTextColor(plainRow).SetSelectable(false))
-		s.table.SetCell(i+1, 2, tview.NewTableCell(row.status).SetTextColor(row.color).SetSelectable(false))
-		s.table.SetCell(i+1, 3, tview.NewTableCell(safeText(row.details)).SetTextColor(plainRow).SetExpansion(1).SetSelectable(false))
+		s.table.SetCell(i+1, 2, tview.NewTableCell(safeText(s.servers[i])).SetTextColor(plainRow).SetSelectable(false))
+		s.table.SetCell(i+1, 3, tview.NewTableCell(row.status).SetTextColor(row.color).SetSelectable(false))
+		s.table.SetCell(i+1, 4, tview.NewTableCell(safeText(row.details)).SetTextColor(plainRow).SetExpansion(1).SetSelectable(false))
 	}
 }
 
@@ -213,17 +213,17 @@ func (s *Screen) layout(width, height int) {
 	// adds one itself; header padding adds the other two.
 	const gap = 3
 	left := width
-	var cols [4]int
-	for i, w := range widths {
+	var cols [5]int
+	for i, w := range s.widths {
 		cols[i] = max(1, min(w, left-gap))
 		left -= cols[i] + gap
 	}
-	cols[3] = max(1, left)
+	cols[4] = max(1, left)
 	for column, w := range cols {
 		for r := 1; r < 4; r++ {
 			s.table.GetCell(r, column).SetMaxWidth(w)
 		}
-		if column < 3 {
+		if column < 4 {
 			s.table.GetCell(0, column).SetText(fmt.Sprintf("%-*s", w+gap-1, headers[column])).SetMaxWidth(w + gap - 1)
 		} else {
 			s.table.GetCell(0, column).SetMaxWidth(w)

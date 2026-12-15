@@ -336,13 +336,16 @@ type Deps struct {
     Guard    *tui.Guard
     UDPState func() notificationclient.State
     WSState  func() discussionclient.State
+    TCPAddr  string // cfg.BackendTCPAddr()
+    UDPAddr  string // cfg.BackendUDPAddr()
+    WSURL    string // cfg.BackendWSURL()
 }
 
 func New(deps Deps) *Screen
 func (s *Screen) Close()
 ```
 
-Supply the existing `notifications.UDPState` and `discussion.WSState` method values. F6 reads TCP through `Session.SyncState()`. The table has the columns Protocol, Feature, Status and Details, one row each for TCP (Progress sync), UDP (Notifications) and WebSocket (Discussion). Only Status is colored. Details says only what Status does not: the WebSocket room (General for `general`, otherwise the room ID, including the target during a room switch), "Alerts may arrive." for UDP Unconfirmed, "Log in again." after an authentication failure, and the reason for a disconnect as a sentence. TCP socket errors map to "Can't reach the server.", "Lost connection to the server.", "The server stopped responding." or "Progress sync failed.", each followed by "Retrying."; raw socket text and the TCP session ID are not shown. UDP Subscribed records a subscribe acknowledgement, Unconfirmed preserves subscription uncertainty, and Unavailable reports a local client failure.
+Supply the existing `notifications.UDPState` and `discussion.WSState` method values. F6 reads TCP through `Session.SyncState()`. The table has the columns Protocol, Feature, Server, Status and Details, three cells apart, one row each for TCP (Progress sync), UDP (Notifications) and WebSocket (Discussion). Server shows the configured address each client talks to (the WebSocket URL without `ws://`), in a column as wide as the longest address. Only Status is colored. Details says only what Status does not: the WebSocket room (General for `general`, otherwise the room ID, including the target during a room switch, or "Not in a room. Join one in F4."), "Alerts may arrive." for UDP Unconfirmed, "Log in again." after an authentication failure, and the reason for a disconnect as a sentence. TCP socket errors map to "Can't reach the server.", "Lost connection to the server.", "The server stopped responding." or "Progress sync failed.", each followed by "Retrying."; raw socket text and the TCP session ID are not shown. UDP Subscribed records a subscribe acknowledgement, Unconfirmed preserves subscription uncertainty, and Unavailable reports a local client failure.
 
 `OnShow` reads immediately. One guarded worker samples every 500 ms while the screen's root has focus. The frame retains focus because its table and text have no focus targets. Blur pauses sampling. F6 compares displayed values, coalesces refresh work into one pending callback, and applies widget changes through Dispatcher. Each callback reads fresh state. Generation checks reject samples crossing a login change, while the three protocol snapshots remain independently observed. Short states can complete between samples, and authentication failure can immediately lead to the existing session-expiry path.
 

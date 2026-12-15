@@ -178,6 +178,7 @@ func run() (err error) {
 	status := statusstui.New(statusstui.Deps{
 		Session: session, Dispatch: dispatch, Guard: guard,
 		UDPState: notifications.UDPState, WSState: discussion.WSState,
+		TCPAddr: cfg.BackendTCPAddr(), UDPAddr: cfg.BackendUDPAddr(), WSURL: cfg.BackendWSURL(),
 	})
 	defer status.Close()
 	partner = append(partner, status)

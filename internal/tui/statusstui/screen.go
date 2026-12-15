@@ -5,8 +5,10 @@ package statusstui
 
 import (
 	"context"
+	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/rivo/tview"
 
@@ -18,12 +20,17 @@ import (
 // Deps supplies the existing session and thread-safe local snapshot readers.
 // Session, Dispatch and both readers are required. The readers must return
 // promptly. Guard may be nil, following the shared Guard convention.
+// TCPAddr, UDPAddr and WSURL are the backend addresses from config, shown in
+// the Server column.
 type Deps struct {
 	Session  *tui.Session
 	Dispatch tui.Dispatcher
 	Guard    *tui.Guard
 	UDPState func() notificationclient.State
 	WSState  func() discussionclient.State
+	TCPAddr  string
+	UDPAddr  string
+	WSURL    string
 }
 
 // Screen displays the current login's protocol state and owns one refresh worker.
@@ -41,14 +48,23 @@ type Screen struct {
 	shown   display
 
 	// Widgets and layout state belong to the UI goroutine.
-	root  *tview.Flex
-	table *tview.Table
+	root    *tview.Flex
+	table   *tview.Table
+	servers [3]string
+	widths  [4]int // Protocol, Feature, Server, Status; Details takes the rest
 }
 
 // New builds the screen and starts its guarded 500 ms local refresh worker.
 func New(deps Deps) *Screen {
 	ctx, cancel := context.WithCancel(context.Background())
 	s := &Screen{deps: deps, cancel: cancel, done: make(chan struct{})}
+	ws := strings.TrimPrefix(strings.TrimPrefix(deps.WSURL, "ws://"), "wss://")
+	s.servers = [3]string{deps.TCPAddr, deps.UDPAddr, ws}
+	// The Server column fits the longest address, fixed for this run.
+	s.widths = [4]int{9, 13, len("Server"), len("Authentication failed")}
+	for _, server := range s.servers {
+		s.widths[2] = max(s.widths[2], utf8.RuneCountInString(server))
+	}
 	s.build()
 	deps.Guard.Go(func() {
 		defer close(s.done)

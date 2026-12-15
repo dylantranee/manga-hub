@@ -114,36 +114,93 @@ func has(t *testing.T, text string, wants ...string) {
 	}
 }
 
-func hasStatus(t *testing.T, frame, protocol, want string) {
+// columns finds each header's first cell in frame, so the helpers follow the
+// layout whatever the Server column's width.
+func columns(t *testing.T, frame string) (lines [][]rune, starts map[string]int) {
 	t.Helper()
-	// Inside the frame, Protocol takes 9 cells, Feature 13 and Status 21,
-	// with three cells between columns, as in the Library table.
 	for _, line := range strings.Split(frame, "\n") {
-		cells := []rune(line)
-		if len(cells) >= 50 && strings.TrimSpace(string(cells[1:10])) == protocol {
-			if gap := string(cells[10:13]) + string(cells[26:29]) + string(cells[50:53]); strings.TrimSpace(gap) != "" {
-				t.Fatalf("columns not three cells apart in %q", line)
-			}
-			if got := strings.TrimSpace(string(cells[29:50])); got != want {
-				t.Fatalf("%s status=%q, want %q in\n%s", protocol, got, want, frame)
-			}
-			return
-		}
+		lines = append(lines, []rune(line))
 	}
-	t.Fatalf("missing protocol row %q in\n%s", protocol, frame)
+	for _, line := range lines {
+		text := string(line)
+		if !strings.Contains(text, "Protocol") || !strings.Contains(text, "Details") {
+			continue
+		}
+		starts = map[string]int{}
+		for _, h := range []string{"Protocol", "Feature", "Server", "Status", "Details"} {
+			index := strings.Index(text, h)
+			if index < 0 {
+				t.Fatalf("missing header %q in\n%s", h, frame)
+			}
+			starts[h] = len([]rune(text[:index]))
+		}
+		return lines, starts
+	}
+	t.Fatalf("missing header row in\n%s", frame)
+	return nil, nil
 }
 
-// detailsOf returns the Details cell of the protocol's row.
-func detailsOf(t *testing.T, frame, protocol string) string {
+// cell returns the trimmed text of the protocol's row in the column that
+// starts at header and ends where next starts ("" for the frame edge).
+func cell(t *testing.T, frame, protocol, header, next string) string {
 	t.Helper()
-	for _, line := range strings.Split(frame, "\n") {
-		cells := []rune(line)
-		if len(cells) >= 54 && strings.TrimSpace(string(cells[1:10])) == protocol {
-			return strings.Trim(string(cells[53:]), " ║│")
+	lines, starts := columns(t, frame)
+	for _, line := range lines {
+		if len(line) > starts["Feature"] && strings.TrimSpace(string(line[starts["Protocol"]:starts["Feature"]])) == protocol {
+			end := len(line)
+			if next != "" {
+				end = starts[next]
+			}
+			return strings.Trim(string(line[starts[header]:end]), " ║│")
 		}
 	}
 	t.Fatalf("missing protocol row %q in\n%s", protocol, frame)
 	return ""
+}
+
+func hasStatus(t *testing.T, frame, protocol, want string) {
+	t.Helper()
+	if got := cell(t, frame, protocol, "Status", "Details"); got != want {
+		t.Fatalf("%s status=%q, want %q in\n%s", protocol, got, want, frame)
+	}
+}
+
+func detailsOf(t *testing.T, frame, protocol string) string {
+	t.Helper()
+	return cell(t, frame, protocol, "Details", "")
+}
+
+func TestF6ServerColumnShowsEachAddress(t *testing.T) {
+	session := tui.NewSession()
+	login(session)
+	feed := &snapshots{}
+	screen := statusstui.New(statusstui.Deps{
+		Session: session, Dispatch: tui.NewDispatcher(tview.NewApplication()),
+		UDPState: feed.udpState, WSState: feed.wsState,
+		TCPAddr: "localhost:9090", UDPAddr: "localhost:9091", WSURL: "ws://localhost:8080/ws",
+	})
+	defer screen.Close()
+	sim := tcell.NewSimulationScreen("UTF-8")
+	check(t, sim.Init())
+	defer sim.Fini()
+	screen.OnShow()
+	frame := draw(sim, screen.Root(), 120, 18)
+	for protocol, want := range map[string]string{"TCP": "localhost:9090", "UDP": "localhost:9091", "WebSocket": "localhost:8080/ws"} {
+		if got := cell(t, frame, protocol, "Server", "Status"); got != want {
+			t.Fatalf("%s server=%q, want %q in\n%s", protocol, got, want, frame)
+		}
+	}
+	// Three cells separate the columns, as in the Library table.
+	lines, starts := columns(t, frame)
+	for _, line := range lines {
+		if strings.Contains(string(line), "Protocol") {
+			for _, h := range []string{"Feature", "Server", "Status", "Details"} {
+				if gap := string(line[starts[h]-3 : starts[h]]); gap != "   " {
+					t.Fatalf("less than three cells before %s in %q", h, string(line))
+				}
+			}
+		}
+	}
 }
 
 func TestF6StatePresentation(t *testing.T) {
@@ -155,11 +212,11 @@ func TestF6StatePresentation(t *testing.T) {
 	sim := tcell.NewSimulationScreen("UTF-8")
 	check(t, sim.Init())
 	defer sim.Fini()
-	show := func() string { screen.OnShow(); return draw(sim, screen.Root(), 120, 18) }
+	show := func() string { screen.OnShow(); return draw(sim, screen.Root(), 140, 18) }
 
 	session.SetSyncState(ev.Gen, syncclient.State{Status: syncclient.Connected, SessionID: "s_hidden"})
 	frame := show()
-	has(t, frame, "Connection Status", "Protocol", "Feature", "Status", "Details",
+	has(t, frame, "Connection Status", "Protocol", "Feature", "Server", "Status", "Details",
 		"Progress sync", "Notifications", "Discussion")
 	for _, gone := range []string{"s_hidden", "—", " - ", "does not guarantee", "Status updates automatically", "may not have arrived"} {
 		if strings.Contains(frame, gone) {
@@ -308,7 +365,7 @@ func TestF6LayoutAndSafeText(t *testing.T) {
 	for _, size := range [][2]int{{120, 34}, {100, 18}, {80, 24}, {60, 18}, {32, 10}, {10, 4}} {
 		text := draw(sim, screen.Root(), size[0], size[1])
 		if size[0] >= 80 {
-			has(t, text, "Connection Status", "Protocol", "Feature", "Status", "Details", "Connected")
+			has(t, text, "Connection Status", "Protocol", "Feature", "Server", "Status", "Details", "Connected")
 		}
 		if strings.ContainsRune(text, '\x1b') {
 			t.Fatal("terminal escape retained")
@@ -453,14 +510,14 @@ func TestF6NavigationAndImmediateRefresh(t *testing.T) {
 		}
 	})
 	login(ui.session)
-	feed.update(notificationclient.State{}, joined("immediate-room"))
+	feed.update(notificationclient.State{}, joined("room-1"))
 	ui.do(t, func() {
 		ui.shell.HandleKey(tcell.NewEventKey(tcell.KeyF6, 0, tcell.ModNone))
 		if ui.app.GetFocus() != ui.screen.Root() {
 			t.Error("F6 root did not retain focus")
 		}
 	})
-	ui.see(t, "Joined immediate-room")
+	ui.see(t, "Joined room-1")
 	for range 8 {
 		ui.do(t, func() { _ = ui.shell.Show(tui.ScreenBrowser) })
 		ui.enter(t)
@@ -503,8 +560,8 @@ func TestF6AutomaticRefresh(t *testing.T) {
 	ui := newTerminal(t, feed)
 	login(ui.session)
 	ui.enter(t)
-	feed.update(notificationclient.State{}, joined("automatic-room"))
-	ui.see(t, "Joined automatic-room")
+	feed.update(notificationclient.State{}, joined("room-2"))
+	ui.see(t, "Joined room-2")
 	calls := ui.dispatch.calls.Load()
 	<-time.NewTimer(1100 * time.Millisecond).C
 	if ui.dispatch.calls.Load() != calls {
@@ -520,10 +577,10 @@ func TestF6VisibilityAndCoalescing(t *testing.T) {
 	ev := login(ui.session)
 	ui.enter(t)
 	ui.dispatch.hold.Store(true)
-	feed.update(notificationclient.State{}, joined("pending-room"))
+	feed.update(notificationclient.State{}, joined("room-3"))
 	callback := await(t, ui.dispatch.queue)
 	calls := ui.dispatch.calls.Load()
-	feed.update(notificationclient.State{}, joined("latest-room"))
+	feed.update(notificationclient.State{}, joined("room-4"))
 	<-time.NewTimer(1100 * time.Millisecond).C
 	if ui.dispatch.calls.Load() != calls {
 		t.Fatal("more than one pending callback")
@@ -538,7 +595,7 @@ func TestF6VisibilityAndCoalescing(t *testing.T) {
 	ui.see(t, "Other screen")
 	ui.dispatch.hold.Store(false)
 	ui.enter(t)
-	ui.see(t, "Joined latest-room")
+	ui.see(t, "Joined room-4")
 	ui.session.SetSyncState(ev.Gen, syncclient.State{Status: syncclient.Disconnected, Err: "read: EOF"})
 	ui.see(t, "Lost connection")
 }
