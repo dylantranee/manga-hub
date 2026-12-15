@@ -209,20 +209,24 @@ func (s *Screen) layout(width, height int) {
 		return
 	}
 	s.root.ResizeItem(s.table, min(4, height), 0)
-	// One cell separates each column.
+	// Three cells separate the columns, as in the Library table. The Table
+	// adds one itself; header padding adds the other two.
+	const gap = 3
 	left := width
 	var cols [4]int
 	for i, w := range widths {
-		cols[i] = max(1, min(w, left-1))
-		left -= cols[i] + 1
+		cols[i] = max(1, min(w, left-gap))
+		left -= cols[i] + gap
 	}
 	cols[3] = max(1, left)
 	for column, w := range cols {
-		for r := range 4 {
+		for r := 1; r < 4; r++ {
 			s.table.GetCell(r, column).SetMaxWidth(w)
 		}
 		if column < 3 {
-			s.table.GetCell(0, column).SetText(fmt.Sprintf("%-*s", w, headers[column]))
+			s.table.GetCell(0, column).SetText(fmt.Sprintf("%-*s", w+gap-1, headers[column])).SetMaxWidth(w + gap - 1)
+		} else {
+			s.table.GetCell(0, column).SetMaxWidth(w)
 		}
 	}
 }

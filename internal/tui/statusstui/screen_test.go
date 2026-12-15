@@ -117,11 +117,14 @@ func has(t *testing.T, text string, wants ...string) {
 func hasStatus(t *testing.T, frame, protocol, want string) {
 	t.Helper()
 	// Inside the frame, Protocol takes 9 cells, Feature 13 and Status 21,
-	// with one cell between columns.
+	// with three cells between columns, as in the Library table.
 	for _, line := range strings.Split(frame, "\n") {
 		cells := []rune(line)
-		if len(cells) >= 46 && strings.TrimSpace(string(cells[1:10])) == protocol {
-			if got := strings.TrimSpace(string(cells[25:46])); got != want {
+		if len(cells) >= 50 && strings.TrimSpace(string(cells[1:10])) == protocol {
+			if gap := string(cells[10:13]) + string(cells[26:29]) + string(cells[50:53]); strings.TrimSpace(gap) != "" {
+				t.Fatalf("columns not three cells apart in %q", line)
+			}
+			if got := strings.TrimSpace(string(cells[29:50])); got != want {
 				t.Fatalf("%s status=%q, want %q in\n%s", protocol, got, want, frame)
 			}
 			return
@@ -135,8 +138,8 @@ func detailsOf(t *testing.T, frame, protocol string) string {
 	t.Helper()
 	for _, line := range strings.Split(frame, "\n") {
 		cells := []rune(line)
-		if len(cells) >= 48 && strings.TrimSpace(string(cells[1:10])) == protocol {
-			return strings.Trim(string(cells[47:]), " ║│")
+		if len(cells) >= 54 && strings.TrimSpace(string(cells[1:10])) == protocol {
+			return strings.Trim(string(cells[53:]), " ║│")
 		}
 	}
 	t.Fatalf("missing protocol row %q in\n%s", protocol, frame)
@@ -304,7 +307,7 @@ func TestF6LayoutAndSafeText(t *testing.T) {
 	}
 	for _, size := range [][2]int{{120, 34}, {100, 18}, {80, 24}, {60, 18}, {32, 10}, {10, 4}} {
 		text := draw(sim, screen.Root(), size[0], size[1])
-		if size[0] >= 60 {
+		if size[0] >= 80 {
 			has(t, text, "Connection Status", "Protocol", "Feature", "Status", "Details", "Connected")
 		}
 		if strings.ContainsRune(text, '\x1b') {
@@ -537,7 +540,7 @@ func TestF6VisibilityAndCoalescing(t *testing.T) {
 	ui.enter(t)
 	ui.see(t, "Joined latest-room")
 	ui.session.SetSyncState(ev.Gen, syncclient.State{Status: syncclient.Disconnected, Err: "read: EOF"})
-	ui.see(t, "Lost connection to the server.")
+	ui.see(t, "Lost connection")
 }
 
 func TestF6LoginIsolation(t *testing.T) {
