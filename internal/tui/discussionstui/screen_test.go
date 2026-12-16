@@ -908,3 +908,48 @@ func TestF4SelectionBarOnlyWhileListHasCursor(t *testing.T) {
 	ui.key(tcell.KeyTab) // back to the list
 	until(t, "bar back on General", func() bool { return ui.background(t, "General") != plain })
 }
+
+func TestF4SelectionBarSpansTheRoomList(t *testing.T) {
+	httpURL, wsURL, tokens := fixture(t, func(c *gin.Context) {
+		c.JSON(http.StatusOK, gin.H{"manga": []api.Manga{{ID: "one-piece", Title: "One Piece"}}})
+	})
+	ui := makeTerminal(t, httpURL, wsURL)
+	ui.login(t, tokens, "alice")
+	ui.key(tcell.KeyF4)
+	ui.connected(t)
+	ui.see(t, "One Piece")
+	bar := ui.background(t, "General")
+	if bar == ui.background(t, "One Piece") {
+		t.Fatal("selected General has no bar while the list has the cursor")
+	}
+	// The cell just inside the list's right border is the end of the line.
+	var after tcell.Color
+	ui.do(t, func() {
+		cells, width, _ := ui.sim.GetContents()
+		want := []rune("General")
+		for y := 0; (y+1)*width <= len(cells); y++ {
+			row := cells[y*width : (y+1)*width]
+			for x := 0; x+len(want) <= width/3; x++ {
+				match := true
+				for i, r := range want {
+					if len(row[x+i].Runes) == 0 || row[x+i].Runes[0] != r {
+						match = false
+						break
+					}
+				}
+				if !match {
+					continue
+				}
+				for end := x + len(want); end < width; end++ {
+					if len(row[end].Runes) > 0 && row[end].Runes[0] == '║' {
+						_, after, _ = row[end-1].Style.Decompose()
+						return
+					}
+				}
+			}
+		}
+	})
+	if after != bar {
+		t.Fatalf("selection bar stops at the room name: after=%v bar=%v", after, bar)
+	}
+}

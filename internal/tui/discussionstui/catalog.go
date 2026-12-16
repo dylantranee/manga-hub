@@ -159,7 +159,9 @@ func (s *Screen) paintRooms() {
 		if choice.id == s.joined {
 			color = tcell.ColorGreen
 		}
-		cell := tview.NewTableCell(tview.Escape(choice.title)).SetTextColor(color)
+		// Expansion stretches the column to the list width, so the selection
+		// bar covers the whole line, not just the longest title.
+		cell := tview.NewTableCell(tview.Escape(choice.title)).SetTextColor(color).SetExpansion(1)
 		if !s.listFocused {
 			cell.SetSelectedStyle(tcell.StyleDefault.Foreground(color).Background(s.rooms.GetBackgroundColor()))
 		}
