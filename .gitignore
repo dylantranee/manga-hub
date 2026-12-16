@@ -15,14 +15,9 @@ bin/
 # OS
 .DS_Store
 
-# LaTeX build artifacts
-report/**/*.aux
-report/**/*.log
-report/**/*.out
-report/**/*.toc
-report/**/*.synctex.gz
-report/**/*.fls
-report/**/*.fdb_latexmk
+# Report and slides: they carry student IDs and the repo is public
+report/*
+!report/.gitkeep
 
 # Claude Code local state (agent worktrees, local settings)
 .claude/
