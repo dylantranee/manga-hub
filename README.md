@@ -17,7 +17,7 @@ Team: Van Tran (@dylantranee), Khoi Nguyen (@enemkayy).
 
 ## Configuration
 
-Copy `.env.example` to `.env` and set `JWT_SECRET` and `ADMIN_PASSWORD`.
+Copy `.env.example` to `.env` and replace the `change-me` values of `JWT_SECRET` and `ADMIN_PASSWORD`.
 
 All three programs read `.env` from the working directory at startup, so run them from the repository root. Variables already set in the shell take precedence over `.env`; a missing `.env` is ignored.
 
