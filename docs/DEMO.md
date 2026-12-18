@@ -4,7 +4,47 @@ The run order for the live demo (Wed 23 Dec). It covers every row marked **Demo*
 
 Steps marked **Khoi** depend on the Discussion, Notifications and Connection Status screens; Khoi fills in their exact keys in his PR. Everything else runs on `main` today.
 
-Total time is about 18 minutes. If the slot is shorter, cut the parts marked *optional* first (Redis is an optional extension in the spec).
+The full script below takes about 18 minutes. The presentation slot on 23 Dec is 10 minutes (about 1 minute of slides, 6 of demo, 3 of questions), so run the 6-minute version first. The rows it leaves out are answers for the questions.
+
+## 6-minute version (23 Dec slot)
+
+### Before your turn
+
+Do all of this before the slot starts; nothing here counts against the 10 minutes.
+
+1. Check that `.env` sets `JWT_SECRET` and `ADMIN_PASSWORD`. Stop `brew services` Redis if it is running, so T0 owns port 6379.
+2. Delete `var/backend.db*` and `var/catalog.db`, so the catalog re-imports the seed (One Piece at 1200 chapters) and no library entry is left over.
+3. Start T0 `redis-server`, T1 `go run ./cmd/catalog`, and T2 with a longer cache lifetime: `CACHE_TTL=10m go run ./cmd/backend`. With the default 30s, the cached copy expires before the release and the MISS after it would prove nothing.
+4. In T6, run `go run ./cmd/release` once with no arguments. It prints its usage and changes nothing, but it builds the command so the real release starts at once.
+5. Start three TUIs. Register `alice` / `alicepass1` and `bob` / `bobpass12`, then:
+   - **A:** log out with F10 and leave it on Login, so the login is live.
+   - **B:** logged in as `alice`, on F3 (empty Library).
+   - **C:** logged in as `bob`, on F3 (empty Library).
+6. Put every terminal in one window as tabs, in start order, so Cmd+1 to Cmd+7 jump to them: T0 Redis, T1 Catalog, T2 Backend, T6 Commands, A, B, C.
+
+Browser note: F2 and Esc from Details put the cursor in the search box. Enter there runs the search and moves to the results; a second Enter opens Details.
+
+### Run order (about 6 minutes)
+
+Three blocks: Van 0:00 to 2:20, Khoi 2:20 to 4:30, Van 4:30 to the end.
+
+| Time | Who | Protocol | Do | Point out |
+|---|---|---|---|---|
+| 0:00 | Van | HTTP, gRPC, Redis | In A, log in as `alice`. F2, type `one piece`, Enter, Enter. Esc, Enter, Enter | T2 logs one `request` line per call (`POST` login 200, `GET` search). T1 logs `SearchManga` and `GetManga`: the backend is a gRPC client of the catalog. Details show `X-Cache: MISS`, then `HIT`, and only the first visit logged `GetManga`: a HIT is served from Redis (cache-aside). Say this before the next step, because adding to the library also calls `GetManga` |
+| 0:50 | Van | HTTP, TCP | In A, press `a`, then F3. In B, press F3 | `POST` library 201. B lists One Piece at chapter 0: same account. Each TUI holds one TCP connection to the backend, authenticated with its JWT |
+| 1:15 | Van | TCP | In A, Enter on One Piece, set Chapter `25` and Status `reading`, Save. Press Cmd+6 for B without pressing a key there, then Cmd+7 for C | B shows "Synced from another session" without a refresh, which proves it updated by itself: the `PUT` commits to SQLite, then the server pushes one JSON line ending in `\n`. C (bob) gets nothing, and T2 logs the push to alice's session only |
+| 1:55 | Van | Wrong input | In A, Enter on One Piece, set Chapter `1201`, Save | Red "Chapter must be between 0 and 1200." (400 `invalid_chapter`); nothing saved, B unchanged |
+| 2:20 | Khoi | UDP | In A, F5, press `S`, wait for "Subscription acknowledged". In T6: `go run ./cmd/release one-piece 1201` | A's Notifications table gets a One Piece, chapter 1201 row. The release goes admin `POST` → gRPC `UpdateChapters` → one UDP datagram to each subscribed address, best-effort |
+| 3:10 | Khoi | WebSocket | B: F4, Tab to Search, type `one piece`, Enter (the bar moves to One Piece), Enter to join. Then A and C: F4, Enter on General, send a message each | A and C see each other's messages at once (`GET /ws` upgraded with the JWT). B, in the One Piece room, sees none of General's messages |
+| 4:30 | Van | Redis | In A, F2, Enter, Enter | `X-Cache: MISS` and 1201 chapters: the release deleted the cached copy, and the catalog SQLite stays the source of truth |
+| 4:50 | Van | gRPC failure | Ctrl+C in T1. In A, Esc, Enter. Restart T1 (`go run ./cmd/catalog`), Enter again | Within about 2 s: "The catalog is unavailable. Try again." (503 from the `GRPC_TIMEOUT` deadline). After the restart, results return with no backend restart |
+| 5:30 | Van | Restart | Ctrl+C in T2, start it again with the same command. In A, F3 | One Piece is still at chapter 25, `reading`: accounts and libraries live in the backend SQLite. No new login is needed: the JWT is still valid and TCP reconnects by itself |
+
+If time runs short, drop the restart last; the lecturer asks about missing points in the questions.
+
+### Ready for questions
+
+Rows the short version skips, with where to show them: F01-2 wrong password and F01-6 `curl` without a token (Act 1), F06-1 the `.proto` file (Act 1), F07-4 Redis stopped (Act 5), F06-4 `cmd/release nope 5` (Act 3), F04-4 a dead UDP subscriber (Act 3), F05-6 typing while messages arrive (Act 4), X-4 the F6 Connection Status screen (Act 4).
 
 ## Before the demo
 

@@ -25,7 +25,7 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 | F01-5 | Inspect `users` row after registering | `password_hash` is a bcrypt hash, never the plain password | `TestRegisteredPasswordIsStoredAsBcryptHash` (identity/infra) | |
 | F01-6 | Protected call with no token, malformed token, expired token, wrong-key token, `alg:none` | 401 envelope | `TestReleaseRejectsMissingOrBadToken`, `TestVerifyRejectsBadTokens` | |
 | F01-7 | User B lists or updates library with own token after user A added entries; also try sending A's user ID in the body | B sees only B's entries; client-supplied user ID ignored | `TestLibraryIsPerUserAndIgnoresBodyUserID` (cmd/backend) | |
-| F01-8 | Restart the backend, log in again | Account and library still present | `TestUsersPersistAcrossReopen` (identity/infra); planned: manual restart | yes |
+| F01-8 | Restart the backend, log in again | Account and library still present | `TestUsersPersistAcrossReopen` (identity/infra); manual, official run 16 Dec | yes |
 | F01-9 | Seeded admin from `ADMIN_USERNAME`/`ADMIN_PASSWORD` can log in and release; existing accounts never overwritten or promoted | Admin login 200 with `is_admin`, release 200; reseeding keeps the first password; a regular account with that name stays non-admin | `TestSeededAdminCanLogInAndRelease`, `TestAdminSeedNeverOverwritesExistingUser` (cmd/backend) | |
 
 ## F02 Manga discovery (HTTP → gRPC)
@@ -37,7 +37,7 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 | F02-3 | Search with no matches | 200 with empty list; TUI shows "no results" | `TestServerSearchWithNoMatchReturnsEmptyList`, `TestSearchWithNoMatchesReturnsEmptyArray`; TUI client: `TestSearchWithNoMatchesReturnsEmptyList` (tui/api); "no results" text: manual | yes |
 | F02-4 | `GET /api/manga/unknown-id` | 404 | `TestDetailsUnknownIDIsNotFound` | |
 | F02-5 | Backend reads catalog data only through gRPC | Backend has no catalog DB path or `manga` table | manual (code review) | |
-| F02-6 | Stop `cmd/catalog`, search again | 503 within `GRPC_TIMEOUT` (2s); TUI shows a controlled error, no hang | `TestClientEnforcesTimeoutOnSlowServer`, `TestClientReportsUnreachableServerAsUnavailable`, `TestDiscoveryReportsUnavailableCatalog`; TUI request timeout: `TestHangingBackendTimesOutAsUnavailable`, `TestBackendHangingMidBodyTimesOutAsUnavailable`, `TestUnreachableBackendIsUnavailable` (tui/api); planned: manual | yes |
+| F02-6 | Stop `cmd/catalog`, search again | 503 within `GRPC_TIMEOUT` (2s); TUI shows a controlled error, no hang | `TestClientEnforcesTimeoutOnSlowServer`, `TestClientReportsUnreachableServerAsUnavailable`, `TestDiscoveryReportsUnavailableCatalog`; TUI request timeout: `TestHangingBackendTimesOutAsUnavailable`, `TestBackendHangingMidBodyTimesOutAsUnavailable`, `TestUnreachableBackendIsUnavailable` (tui/api); manual, official run 16 Dec | yes |
 
 ## F03 Library and progress (HTTP + TCP)
 
@@ -49,7 +49,7 @@ Owner per section: Van Tran (F01, F02, F03, F06, F07, TUI shell) and Khoi Nguyen
 | F03-4 | Set status to `plan-to-read`, `reading`, `completed`; then `dropped` | First three saved; `dropped` is 400 | `TestLibraryProgressSavesEachStatusAndRejectsDropped`, `TestLibraryAddRejectsUnknownMangaAndBadInput` (cmd/backend) | |
 | F03-5 | Set `current_chapter` to 0 and to `total_chapters` | Saved; `version` increases by 1 each time | `TestLibraryProgressSavesChapterBoundsAndBumpsVersion` (cmd/backend) | |
 | F03-6 | Set `current_chapter` to -1 and to `total_chapters + 1` | 400 `invalid_chapter`, nothing saved, no TCP event | `TestLibraryProgressRejectsChapterOutOfRange` (cmd/backend); TUI client keeps code/message (`TestUpdateProgressInvalidChapterCarriesCode`, tui/api); display: manual | yes |
-| F03-7 | Two TUIs logged in as the same user; A updates chapter | B shows the new chapter without refresh or polling | `TestTCPPublishReachesEverySessionOfTheUser`, `TestTCPBackToBackEventsArriveAsSeparateLines`, `TestLibraryProgressReachesOtherSessionOverTCPButNotOrigin` (cmd/backend, PUT to real TCP server); TUI client: `TestAuthRecordsSessionIDFromAuthOK`, `TestProgressUpdatedIsDeliveredToCallback`, `TestReconnectsAfterServerDropsConnection` (tui/syncclient); planned: manual (two TUIs) | yes |
+| F03-7 | Two TUIs logged in as the same user; A updates chapter | B shows the new chapter without refresh or polling | `TestTCPPublishReachesEverySessionOfTheUser`, `TestTCPBackToBackEventsArriveAsSeparateLines`, `TestLibraryProgressReachesOtherSessionOverTCPButNotOrigin` (cmd/backend, PUT to real TCP server); TUI client: `TestAuthRecordsSessionIDFromAuthOK`, `TestProgressUpdatedIsDeliveredToCallback`, `TestReconnectsAfterServerDropsConnection` (tui/syncclient); manual, official run 16 Dec (two TUIs) | yes |
 | F03-8 | User C connected while A updates | C receives nothing | `TestTCPPublishNeverReachesOtherUsers` | yes |
 | F03-9 | Session that made the update (`X-Session-ID`) | Not echoed back to itself | publisher seam: `TestTCPPublishSkipsOriginSession`; PUT path: `TestLibraryProgressPublishesCommittedChangeWithSessionID`, `TestLibraryProgressReachesOtherSessionOverTCPButNotOrigin` (cmd/backend); TUI sends the header: `TestUpdateProgressSendsSessionIDAndDecodesEntry`, `TestUpdateProgressWithoutSessionOmitsHeader` (tui/api) | |
 | F03-10 | TCP client sends nothing for 5s, or a bad token | Server closes; bad token gets `auth_error` | `TestTCPAuthBadTokenGetsAuthErrorThenClosed`, `TestTCPAuthTokenSignedWithOtherSecretGetsAuthError`, `TestTCPSilentClientClosedAfterAuthTimeout` | |
@@ -99,12 +99,12 @@ K04 review smoke (Windows): the built catalog, backend and one TUI ran with temp
 |---|---|---|---|---|
 | F06-1 | `.proto` defines `SearchManga`, `GetManga`, `UpdateChapters`; stubs generated | Committed in `proto/catalog/v1` | manual (merged in #3) | |
 | F06-2 | Catalog runs as its own process with its own SQLite | `cmd/catalog` owns `manga`; backend owns none of it | manual (`go run ./cmd/catalog` opens `CATALOG_DB_PATH`) | yes |
-| F06-3 | A TUI search produces a real gRPC call | Visible in catalog log | planned: manual (`cmd/catalog` logs method, args, code and duration per RPC) | yes |
+| F06-3 | A TUI search produces a real gRPC call | Visible in catalog log | manual, official run 16 Dec (`cmd/catalog` logs method, args, code and duration per RPC) | yes |
 | F06-4 | `GetManga` with an unknown ID | `NotFound` → 404 | `TestClientMapsStatusCodesToDomainErrors`, `TestServerGetMangaUnknownIDIsNotFound`, `TestDetailsUnknownIDIsNotFound`, `TestReleaseMapsCatalogErrors` | yes |
 | F06-5 | `UpdateChapters` with a count not greater than current | `InvalidArgument` → 400 | `TestClientMapsStatusCodesToDomainErrors`, `TestServerUpdateChaptersNotGreaterIsInvalidAndKeepsCount`, `TestReleaseMapsCatalogErrors` | |
 | F06-6 | Every backend call carries a deadline | Slow or stopped catalog → `Unavailable` within `GRPC_TIMEOUT` | `TestClientEnforcesTimeoutOnSlowServer` | yes |
 | F06-7 | Seed import | At least 30 manga across at least 4 genres; imported only when the catalog is empty | `TestImportSeedFillsEmptyCatalog`, `TestImportSeedSkipsNonEmptyCatalog`, `TestCommittedSeedMeetsSpec` | |
-| F06-8 | Stop `cmd/catalog`, keep searching, then restart it | Searches return 503 while it is down and 200 again within about 1s of the restart, without restarting the backend | `TestClientRetriesUnreachableCatalogAtLeastEverySecond` (catalog/infra); planned: manual | |
+| F06-8 | Stop `cmd/catalog`, keep searching, then restart it | Searches return 503 while it is down and 200 again within about 1s of the restart, without restarting the backend | `TestClientRetriesUnreachableCatalogAtLeastEverySecond` (catalog/infra); manual, official run 16 Dec | |
 
 ## F07 Redis cache (optional)
 
@@ -112,7 +112,7 @@ K04 review smoke (Windows): the built catalog, backend and one TUI ran with temp
 |---|---|---|---|---|
 | F07-1 | `GET /api/manga/:id` twice | `X-Cache: MISS`, then `HIT` | `TestDetailsCachedInRedis` | yes |
 | F07-2 | Release a chapter, then GET again | `MISS` with the new chapter count | `TestReleaseInvalidatesCachedDetails` | yes |
-| F07-3 | Wait past `CACHE_TTL` (30s) | `MISS` | planned: manual | |
+| F07-3 | Wait past `CACHE_TTL` (30s) | `MISS` | manual, official run 16 Dec | |
 | F07-4 | Stop Redis, GET | 200 from gRPC, `X-Cache: MISS`; warning logged | `TestDetailsServedFromCatalogWhenRedisDown` | yes |
 
 ## TUI and cross-cutting

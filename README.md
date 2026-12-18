@@ -2,9 +2,9 @@
 
 IT096IU Net-Centric Programming project, Group 04. A Go/Gin backend, a separate gRPC Manga Catalog Service, and a tview terminal client, connected over HTTP, TCP, UDP, WebSocket and gRPC.
 
-Team: Van Tran (@dylantranee), Khoi Nguyen (@enemkayy).
+Team: Tran Anh Van (@dylantranee), Nguyen Minh Khoi (@enemkayy).
 
-> Work in progress. Sections marked TBD are filled in as features land. See [docs/PLAN.md](docs/PLAN.md) and [docs/CONTRACTS.md](docs/CONTRACTS.md).
+Docs: [demo script](docs/DEMO.md), [test matrix](docs/TEST-MATRIX.md), [benchmarks](docs/BENCHMARKS.md), [architecture](docs/architecture/architecture.html), [plan](docs/PLAN.md), [contracts](docs/CONTRACTS.md).
 
 ## Prerequisites
 
@@ -17,7 +17,7 @@ Team: Van Tran (@dylantranee), Khoi Nguyen (@enemkayy).
 
 ## Configuration
 
-Copy `.env.example` to `.env` and set `JWT_SECRET` and `ADMIN_PASSWORD`.
+Copy `.env.example` to `.env` and replace the `change-me` values of `JWT_SECRET` and `ADMIN_PASSWORD`.
 
 All three programs read `.env` from the working directory at startup, so run them from the repository root. Variables already set in the shell take precedence over `.env`; a missing `.env` is ignored.
 
@@ -30,6 +30,19 @@ go run ./cmd/catalog   # gRPC Manga Catalog Service
 go run ./cmd/backend   # Gin HTTP + WebSocket, TCP sync, UDP notifications
 go run ./cmd/tui       # terminal client (open a second one for multi-client demos)
 ```
+
+### TUI keys
+
+After login, the function keys switch screens:
+
+| Key | Screen |
+|---|---|
+| F2 | Manga Browser (search, then Enter for details) |
+| F3 | My Library |
+| F4 | Discussion |
+| F5 | Notifications |
+| F6 | Connection Status |
+| F10 | Log out |
 
 ### Catalog
 
@@ -92,7 +105,7 @@ Measures the Redis cache hit rate and HIT/MISS latency, and TCP, UDP and WebSock
 
 ## Live discussion
 
-After login, open **F4**. Pick a room with **↑/↓** and press **Enter** to join it. General works even if the catalog is down. To find a manga room, press **Shift+Tab** to reach Search, type a title or author and press **Enter**; the cursor returns to the results. After joining, the cursor moves to Message: type and press **Enter** to send. **Tab** moves between Search, the room list, the chat and Message; with the chat focused, **↑/↓** scroll it. **Ctrl+L** leaves the room.
+After login, open **F4**. Pick a room with **↑/↓** and press **Enter** to join it. General works even if the catalog is down. To find a manga room, press **Tab** to reach Search (**Shift+Tab** goes back), type a title or author and press **Enter**; the cursor returns to the results. After joining, the cursor moves to Message: type and press **Enter** to send. **Tab** moves between Search, the room list, the chat and Message; with the chat focused, **↑/↓** scroll it. **Ctrl+L** leaves the room.
 
 On joining, the chat shows the room's last 50 messages, then who else is there ("bob is here" or "No one else is here"). After that, others joining and leaving show as their own lines. The joined room is green in the list. Chat history is stored in the backend database (`BACKEND_DB_PATH`) and survives a restart.
 
