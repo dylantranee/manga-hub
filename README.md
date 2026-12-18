@@ -2,9 +2,9 @@
 
 IT096IU Net-Centric Programming project, Group 04. A Go/Gin backend, a separate gRPC Manga Catalog Service, and a tview terminal client, connected over HTTP, TCP, UDP, WebSocket and gRPC.
 
-Team: Van Tran (@dylantranee), Khoi Nguyen (@enemkayy).
+Team: Tran Anh Van (@dylantranee), Nguyen Minh Khoi (@enemkayy).
 
-> Work in progress. Sections marked TBD are filled in as features land. See [docs/PLAN.md](docs/PLAN.md) and [docs/CONTRACTS.md](docs/CONTRACTS.md).
+Docs: [demo script](docs/DEMO.md), [test matrix](docs/TEST-MATRIX.md), [benchmarks](docs/BENCHMARKS.md), [architecture](docs/architecture/architecture.html), [plan](docs/PLAN.md), [contracts](docs/CONTRACTS.md).
 
 ## Prerequisites
 
@@ -30,6 +30,19 @@ go run ./cmd/catalog   # gRPC Manga Catalog Service
 go run ./cmd/backend   # Gin HTTP + WebSocket, TCP sync, UDP notifications
 go run ./cmd/tui       # terminal client (open a second one for multi-client demos)
 ```
+
+### TUI keys
+
+After login, the function keys switch screens:
+
+| Key | Screen |
+|---|---|
+| F2 | Manga Browser (search, then Enter for details) |
+| F3 | My Library |
+| F4 | Discussion |
+| F5 | Notifications |
+| F6 | Connection Status |
+| F10 | Log out |
 
 ### Catalog
 
