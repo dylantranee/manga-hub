@@ -49,7 +49,7 @@ The TUI reads `BACKEND_HOST` and the same port variables.
 | GET | `/api/health` | none | Health check |
 | GET | `/ws` | user | WebSocket upgrade for discussion |
 
-Errors use one envelope and these statuses:
+Errors use one envelope. Clients branch on `code`; `message` is English text and may change.
 
 ```json
 {"error": {"code": "invalid_chapter", "message": "chapter must be between 0 and 1100"}}
@@ -65,6 +65,20 @@ Errors use one envelope and these statuses:
 | 500 | unexpected server error (code `internal`) |
 | 501 | feature placeholder not yet implemented |
 | 503 | catalog unavailable or deadline exceeded |
+
+Codes, defined as constants in `internal/platform/httpx`. Add one only when a client would act differently on it:
+
+| Status | Codes |
+|---|---|
+| 400 | `invalid_body`, `invalid_input`, `invalid_argument`, `invalid_status`, `invalid_chapter` |
+| 401 | `unauthorized`, `invalid_credentials` |
+| 403 | `forbidden` |
+| 404 | `not_found` (unknown route), `manga_not_found`, `entry_not_found` |
+| 409 | `username_taken`, `already_in_library` |
+| 500 | `internal` |
+| 503 | `catalog_unavailable` |
+
+`/ws` also uses `discussion_unavailable` (503) and `websocket_upgrade_failed` (the upgrader's status), written as literals in `internal/discussion/transport`.
 
 Library status values: `plan-to-read`, `reading`, `completed`.
 

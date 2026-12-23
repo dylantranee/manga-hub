@@ -24,7 +24,7 @@ func RegisterDiscoveryRoutes(r gin.IRoutes, requireUser gin.HandlerFunc, uc *app
 		if raw, ok := c.GetQuery("limit"); ok {
 			n, err := strconv.Atoi(raw)
 			if err != nil || n < 1 || n > MaxSearchLimit {
-				httpx.Error(c, http.StatusBadRequest, "invalid_input", "limit must be an integer between 1 and "+strconv.Itoa(MaxSearchLimit))
+				httpx.Error(c, http.StatusBadRequest, httpx.CodeInvalidInput, "limit must be an integer between 1 and "+strconv.Itoa(MaxSearchLimit))
 				return
 			}
 			limit = n

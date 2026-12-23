@@ -322,6 +322,27 @@ func TestReleaseRejectsBadBody(t *testing.T) {
 	}
 }
 
+// Decoder errors name Go types and struct fields; clients get fixed text.
+func TestMalformedBodyDoesNotExposeGoTypes(t *testing.T) {
+	h := newHarness(t, harnessOpts{})
+	tok := h.token(t, true)
+	const want = `{"error":{"code":"invalid_body","message":"body must be one JSON object with valid field types, at most 1 MiB"}}`
+	for _, tc := range []struct{ method, path, body string }{
+		{"POST", releasePath, `[]`},
+		{"POST", releasePath, `{"total_chapters":"1101"}`},
+		{"POST", releasePath, `{"total_chapters":1101} garbage`},
+		{"POST", "/api/library", `[]`},
+		{"PUT", "/api/library/one-piece/progress", `{"current_chapter":"5"}`},
+	} {
+		t.Run(tc.path+" "+tc.body, func(t *testing.T) {
+			rec := h.do(tc.method, tc.path, tok, tc.body)
+			if rec.Code != http.StatusBadRequest || rec.Body.String() != want {
+				t.Fatalf("got %d %s, want 400 %s", rec.Code, rec.Body.String(), want)
+			}
+		})
+	}
+}
+
 func TestReleaseMapsCatalogErrors(t *testing.T) {
 	cases := []struct {
 		err  error
