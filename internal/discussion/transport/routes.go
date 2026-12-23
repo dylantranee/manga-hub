@@ -59,13 +59,13 @@ func (s *Server) RegisterRoutes(r gin.IRoutes, requireUser gin.HandlerFunc) {
 func (s *Server) serve(c *gin.Context) {
 	claims, ok := identitytransport.ClaimsFrom(c)
 	if !ok {
-		httpx.Error(c, http.StatusUnauthorized, "unauthorized", "missing verified identity")
+		httpx.Error(c, httpx.CodeUnauthorized, "missing verified identity")
 		return
 	}
 
 	id, ok := s.admit()
 	if !ok {
-		httpx.Error(c, http.StatusServiceUnavailable, "discussion_unavailable", "discussion is shutting down")
+		httpx.Error(c, httpx.CodeDiscussionUnavailable, "discussion is shutting down")
 		return
 	}
 	defer s.release(id)
@@ -73,7 +73,7 @@ func (s *Server) serve(c *gin.Context) {
 	upgrader := websocket.Upgrader{
 		HandshakeTimeout: s.limits.handshake,
 		Error: func(_ http.ResponseWriter, _ *http.Request, status int, _ error) {
-			httpx.Error(c, status, "websocket_upgrade_failed", "could not upgrade to WebSocket")
+			httpx.ErrorWithStatus(c, status, httpx.CodeWebSocketUpgradeFailed, "could not upgrade to WebSocket")
 		},
 	}
 	conn, err := upgrader.Upgrade(c.Writer, c.Request, nil)
