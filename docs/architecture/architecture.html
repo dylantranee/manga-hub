@@ -446,7 +446,7 @@ svg .key { fill: var(--label); } svg .keyrule { stroke: var(--line); }
   </section>
   <section id="components-tui">
     <h2>Component diagram for MangaHub: TUI client</h2>
-    <p>All widget updates happen on the tview UI goroutine. Network goroutines never touch widgets: they hand work to the <code>Dispatcher</code>, which queues it without blocking, because calling <code>QueueUpdateDraw</code> from the UI goroutine would deadlock. A <code>Guard</code> (not drawn) recovers panics on every TUI goroutine and stops the app so the terminal is restored; logs go to <code>var/tui.log</code>. Khoi Nguyen's partner screens plug into a marked block in <code>cmd/tui</code> and own their clients (<code>notificationclient</code>, <code>discussionclient</code>). Connection Status reads the TCP state from <code>Session</code> and the UDP and WebSocket states from those clients, and shows each protocol's server address from the config.</p>
+    <p>All widget updates happen on the tview UI goroutine. Network goroutines never touch widgets: they hand work to the <code>Dispatcher</code>, which queues it without blocking, because calling <code>QueueUpdateDraw</code> from the UI goroutine would deadlock. A <code>Guard</code> (not drawn) recovers panics on every TUI goroutine and stops the app so the terminal is restored; logs go to <code>var/tui.log</code>. The realtime screens (<code>discussionstui</code>, <code>notificationstui</code>, <code>statusstui</code>) get their data from their own clients (<code>notificationclient</code>, <code>discussionclient</code>); Discussion also searches the catalog through the API client. Connection Status reads the TCP state from <code>Session</code> and the UDP and WebSocket states from those clients, and shows each protocol's server address from the config.</p>
     <div class="diagram-container">
 <svg viewBox="0 0 1100 1140" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="c3b-title c3b-desc" style="min-width:1100px">
 <title id="c3b-title">Component diagram for MangaHub: TUI client</title>
@@ -473,7 +473,8 @@ svg .key { fill: var(--label); } svg .keyrule { stroke: var(--line); }
 <path d="M 200,570 L 200,660" fill="none" class="rel" stroke="#444444" stroke-width="1.4" stroke-dasharray="6,4" marker-end="url(#c3b-open)"/>
 <path d="M 320,715 L 440,715" fill="none" class="rel" stroke="#444444" stroke-width="1.4" stroke-dasharray="6,4" marker-end="url(#c3b-open)"/>
 <path d="M 560,660 L 560,570" fill="none" class="rel" stroke="#444444" stroke-width="1.4" stroke-dasharray="6,4" marker-end="url(#c3b-open)"/>
-<path d="M 870,370 L 870,507 Q 870,515 862,515 L 680,515" fill="none" class="rel" stroke="#444444" stroke-width="1.4" stroke-dasharray="6,4" marker-end="url(#c3b-open)"/>
+<path d="M 840,370 L 840,507 Q 840,515 832,515 L 680,515" fill="none" class="rel" stroke="#444444" stroke-width="1.4" stroke-dasharray="6,4" marker-end="url(#c3b-open)"/>
+<path d="M 920,370 L 920,582 Q 920,590 912,590 L 388,590 Q 380,590 380,582 L 380,523 Q 380,515 372,515 L 320,515" fill="none" class="rel" stroke="#444444" stroke-width="1.4" stroke-dasharray="6,4" marker-end="url(#c3b-open)"/>
 <path d="M 1000,370 L 1000,880" fill="none" class="rel" stroke="#444444" stroke-width="1.4" stroke-dasharray="6,4" marker-end="url(#c3b-open)"/>
 <path d="M 560,770 L 560,880" fill="none" class="rel" stroke="#444444" stroke-width="1.4" stroke-dasharray="6,4" marker-end="url(#c3b-open)"/>
 <path d="M 80,515 L 48,515 Q 40,515 40,523 L 40,922 Q 40,930 48,930 L 80,930" fill="none" class="rel" stroke="#444444" stroke-width="1.4" stroke-dasharray="6,4" marker-end="url(#c3b-open)"/>
@@ -498,9 +499,11 @@ svg .key { fill: var(--label); } svg .keyrule { stroke: var(--line); }
 <text x="380.0" y="702.0" class="lbl" fill="#444444" font-size="10" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">logout</text>
 <rect x="568.0" y="605.5" width="141.6" height="19" rx="3" class="mask" fill="#ffffff"/>
 <text x="638.8" y="618.5" class="lbl" fill="#444444" font-size="10" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Hands progress events to</text>
-<rect x="878.0" y="424.0" width="98.4" height="32" rx="3" class="mask" fill="#ffffff"/>
-<text x="927.2" y="437.0" class="lbl" fill="#444444" font-size="10" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Hands alerts and</text>
-<text x="927.2" y="450.0" class="lbl" fill="#444444" font-size="10" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">chat to</text>
+<rect x="733.6" y="424.0" width="98.4" height="32" rx="3" class="mask" fill="#ffffff"/>
+<text x="782.8" y="437.0" class="lbl" fill="#444444" font-size="10" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Hands alerts and</text>
+<text x="782.8" y="450.0" class="lbl" fill="#444444" font-size="10" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">chat to</text>
+<rect x="735.4" y="564.0" width="109.2" height="19" rx="3" class="mask" fill="#ffffff"/>
+<text x="790.0" y="577.0" class="lbl" fill="#444444" font-size="10" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Searches manga via</text>
 <rect x="845.0" y="697.5" width="147.0" height="45" rx="3" class="mask" fill="#ffffff"/>
 <text x="918.5" y="710.5" class="lbl" fill="#444444" font-size="10" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Receives alerts and chats</text>
 <text x="918.5" y="723.5" class="lbl" fill="#444444" font-size="10" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">over</text>
@@ -533,7 +536,7 @@ svg .key { fill: var(--label); } svg .keyrule { stroke: var(--line); }
 <rect x="440" y="260" width="240" height="110" rx="10" class="card s" fill="#ffffff" stroke="#1168bd" stroke-width="2.5"/>
 <rect x="429" y="272" width="24" height="12" rx="3" class="card s" fill="#ffffff" stroke="#1168bd" stroke-width="2.5"/>
 <rect x="429" y="290" width="24" height="12" rx="3" class="card s" fill="#ffffff" stroke="#1168bd" stroke-width="2.5"/>
-<text x="560.0" y="305.0" fill="#1168bd" font-size="15" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Screens</text>
+<text x="560.0" y="305.0" fill="#1168bd" font-size="15" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Core screens</text>
 <text x="560.0" y="320.0" fill="#1168bd" font-size="9.5" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">[Component: screens]</text>
 <text x="560.0" y="336.0" fill="#1168bd" font-size="10.5" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Login, Browser, Details and Library.</text>
 </g>
@@ -541,8 +544,8 @@ svg .key { fill: var(--label); } svg .keyrule { stroke: var(--line); }
 <rect x="800" y="260" width="240" height="110" rx="10" class="card s" fill="#ffffff" stroke="#1168bd" stroke-width="2.5"/>
 <rect x="789" y="272" width="24" height="12" rx="3" class="card s" fill="#ffffff" stroke="#1168bd" stroke-width="2.5"/>
 <rect x="789" y="290" width="24" height="12" rx="3" class="card s" fill="#ffffff" stroke="#1168bd" stroke-width="2.5"/>
-<text x="920.0" y="298.0" fill="#1168bd" font-size="15" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Partner screens</text>
-<text x="920.0" y="313.0" fill="#1168bd" font-size="9.5" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">[Component: Khoi Nguyen]</text>
+<text x="920.0" y="298.0" fill="#1168bd" font-size="15" font-weight="600" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Realtime screens</text>
+<text x="920.0" y="313.0" fill="#1168bd" font-size="9.5" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">[Component: *stui packages]</text>
 <text x="920.0" y="329.0" fill="#1168bd" font-size="10.5" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">Discussion (F4), Notifications (F5)</text>
 <text x="920.0" y="343.0" fill="#1168bd" font-size="10.5" font-family="'Geist', system-ui, sans-serif" text-anchor="middle">and Connection Status (F6).</text>
 </g>
