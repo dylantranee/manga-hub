@@ -60,11 +60,11 @@ func RegisterRoutes(r gin.IRoutes, requireUser gin.HandlerFunc, uc *app.Library)
 			Status  string `json:"status"`
 		}
 		if err := httpx.DecodeJSON(c, &req); err != nil {
-			httpx.Error(c, http.StatusBadRequest, httpx.CodeInvalidBody, err.Error())
+			httpx.Error(c, httpx.CodeInvalidBody, err.Error())
 			return
 		}
 		if req.MangaID == "" {
-			httpx.Error(c, http.StatusBadRequest, httpx.CodeInvalidBody, "manga_id is required")
+			httpx.Error(c, httpx.CodeInvalidBody, "manga_id is required")
 			return
 		}
 		claims, _ := identitytransport.ClaimsFrom(c)
@@ -81,11 +81,11 @@ func RegisterRoutes(r gin.IRoutes, requireUser gin.HandlerFunc, uc *app.Library)
 			Status         string `json:"status"`
 		}
 		if err := httpx.DecodeJSON(c, &req); err != nil {
-			httpx.Error(c, http.StatusBadRequest, httpx.CodeInvalidBody, err.Error())
+			httpx.Error(c, httpx.CodeInvalidBody, err.Error())
 			return
 		}
 		if req.CurrentChapter == nil {
-			httpx.Error(c, http.StatusBadRequest, httpx.CodeInvalidBody, "current_chapter is required")
+			httpx.Error(c, httpx.CodeInvalidBody, "current_chapter is required")
 			return
 		}
 		claims, _ := identitytransport.ClaimsFrom(c)
@@ -108,19 +108,19 @@ func RegisterRoutes(r gin.IRoutes, requireUser gin.HandlerFunc, uc *app.Library)
 func writeError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, domain.ErrInvalidStatus):
-		httpx.Error(c, http.StatusBadRequest, httpx.CodeInvalidStatus, "status must be plan-to-read, reading or completed")
+		httpx.Error(c, httpx.CodeInvalidStatus, "status must be plan-to-read, reading or completed")
 	case errors.Is(err, domain.ErrInvalidChapter):
-		httpx.Error(c, http.StatusBadRequest, httpx.CodeInvalidChapter, err.Error())
+		httpx.Error(c, httpx.CodeInvalidChapter, err.Error())
 	case errors.Is(err, domain.ErrAlreadyInLibrary):
-		httpx.Error(c, http.StatusConflict, httpx.CodeAlreadyInLibrary, "manga already in library")
+		httpx.Error(c, httpx.CodeAlreadyInLibrary, "manga already in library")
 	case errors.Is(err, domain.ErrEntryNotFound):
-		httpx.Error(c, http.StatusNotFound, httpx.CodeEntryNotFound, "manga not in your library")
+		httpx.Error(c, httpx.CodeEntryNotFound, "manga not in your library")
 	case errors.Is(err, catalogdomain.ErrNotFound):
-		httpx.Error(c, http.StatusNotFound, httpx.CodeMangaNotFound, "manga not found")
+		httpx.Error(c, httpx.CodeMangaNotFound, "manga not found")
 	case errors.Is(err, catalogdomain.ErrUnavailable):
-		httpx.Error(c, http.StatusServiceUnavailable, httpx.CodeCatalogUnavailable, "catalog service unavailable, try again")
+		httpx.Error(c, httpx.CodeCatalogUnavailable, "catalog service unavailable, try again")
 	default:
 		_ = c.Error(err)
-		httpx.Error(c, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
+		httpx.Error(c, httpx.CodeInternal, "internal error")
 	}
 }

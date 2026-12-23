@@ -66,7 +66,7 @@ Errors use one envelope. Clients branch on `code`; `message` is English text and
 | 501 | feature placeholder not yet implemented |
 | 503 | catalog unavailable or deadline exceeded |
 
-Codes, defined as constants in `internal/platform/httpx`. Add one only when a client would act differently on it:
+Each code belongs to one status. Both are defined together in `internal/platform/httpx`, and handlers pass only the code: `httpx.Error(c, httpx.CodeMangaNotFound, "manga not found")`. Add a code only when a client would act differently on it:
 
 | Status | Codes |
 |---|---|
@@ -76,9 +76,9 @@ Codes, defined as constants in `internal/platform/httpx`. Add one only when a cl
 | 404 | `not_found` (unknown route), `manga_not_found`, `entry_not_found` |
 | 409 | `username_taken`, `already_in_library` |
 | 500 | `internal` |
-| 503 | `catalog_unavailable` |
+| 503 | `catalog_unavailable`, `discussion_unavailable` |
 
-`/ws` also uses `discussion_unavailable` (503) and `websocket_upgrade_failed` (the upgrader's status), written as literals in `internal/discussion/transport`.
+The exception is `websocket_upgrade_failed` on `/ws`: the WebSocket library chooses its status, so it is sent with `httpx.ErrorWithStatus`.
 
 Library status values: `plan-to-read`, `reading`, `completed`.
 
