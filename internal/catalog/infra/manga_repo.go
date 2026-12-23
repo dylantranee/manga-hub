@@ -106,13 +106,7 @@ func escapeLike(s string) string {
 
 // GetManga returns one manga, or domain.ErrNotFound.
 func (r *MangaRepository) GetManga(ctx context.Context, id string) (domain.Manga, error) {
-	return getManga(ctx, r.db, id)
-}
-
-func getManga(ctx context.Context, q interface {
-	QueryRowContext(context.Context, string, ...any) *sql.Row
-}, id string) (domain.Manga, error) {
-	m, err := scanManga(q.QueryRowContext(ctx, `SELECT `+mangaColumns+` FROM manga WHERE id = ?`, id))
+	m, err := scanManga(r.db.QueryRowContext(ctx, `SELECT `+mangaColumns+` FROM manga WHERE id = ?`, id))
 	if errors.Is(err, sql.ErrNoRows) {
 		return domain.Manga{}, fmt.Errorf("%w: %s", domain.ErrNotFound, id)
 	}
@@ -122,37 +116,31 @@ func getManga(ctx context.Context, q interface {
 	return m, nil
 }
 
-// UpdateChapters sets total_chapters to total and returns the updated manga.
-// The check and the write are one UPDATE, so two concurrent releases cannot
-// both pass with the same count. It returns domain.ErrNotFound for an unknown
-// id and domain.ErrInvalidArgument when total is not greater than the current
-// count.
+// UpdateChapters applies domain.Manga.Release and stores the new count. The
+// write succeeds only if the count is still the one Release checked; otherwise
+// a concurrent release won, and the check runs again on the new count.
 func (r *MangaRepository) UpdateChapters(ctx context.Context, id string, total int) (domain.Manga, error) {
-	tx, err := r.db.BeginTx(ctx, nil)
-	if err != nil {
-		return domain.Manga{}, fmt.Errorf("catalog: update %s: %w", id, err)
+	for {
+		current, err := r.GetManga(ctx, id)
+		if err != nil {
+			return domain.Manga{}, err
+		}
+		released, err := current.Release(total)
+		if err != nil {
+			return domain.Manga{}, err
+		}
+		res, err := r.db.ExecContext(ctx,
+			`UPDATE manga SET total_chapters = ? WHERE id = ? AND total_chapters = ?`,
+			released.TotalChapters, id, current.TotalChapters)
+		if err != nil {
+			return domain.Manga{}, fmt.Errorf("catalog: update %s: %w", id, err)
+		}
+		changed, err := res.RowsAffected()
+		if err != nil {
+			return domain.Manga{}, fmt.Errorf("catalog: update %s: %w", id, err)
+		}
+		if changed == 1 {
+			return released, nil
+		}
 	}
-	defer tx.Rollback()
-
-	res, err := tx.ExecContext(ctx,
-		`UPDATE manga SET total_chapters = ? WHERE id = ? AND total_chapters < ?`, total, id, total)
-	if err != nil {
-		return domain.Manga{}, fmt.Errorf("catalog: update %s: %w", id, err)
-	}
-	changed, err := res.RowsAffected()
-	if err != nil {
-		return domain.Manga{}, fmt.Errorf("catalog: update %s: %w", id, err)
-	}
-	m, err := getManga(ctx, tx, id)
-	if err != nil {
-		return domain.Manga{}, err
-	}
-	if changed == 0 {
-		return domain.Manga{}, fmt.Errorf("%w: total_chapters %d is not greater than current %d",
-			domain.ErrInvalidArgument, total, m.TotalChapters)
-	}
-	if err := tx.Commit(); err != nil {
-		return domain.Manga{}, fmt.Errorf("catalog: update %s: %w", id, err)
-	}
-	return m, nil
 }
