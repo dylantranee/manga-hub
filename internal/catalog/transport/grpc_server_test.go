@@ -183,6 +183,35 @@ func TestServerUpdateChaptersNotGreaterIsInvalidAndKeepsCount(t *testing.T) {
 	}
 }
 
+func TestServerConcurrentReleasesOfSameCountAcceptOnlyOne(t *testing.T) {
+	c := newCatalog(t)
+	ctx := context.Background()
+
+	const clients = 8
+	start := make(chan struct{})
+	errs := make(chan error, clients)
+	for range clients {
+		go func() {
+			<-start
+			_, err := c.UpdateChapters(ctx, "one-piece", 1101)
+			errs <- err
+		}()
+	}
+	close(start)
+	accepted := 0
+	for range clients {
+		switch err := <-errs; {
+		case err == nil:
+			accepted++
+		case !errors.Is(err, domain.ErrInvalidArgument):
+			t.Errorf("UpdateChapters err = %v, want nil or ErrInvalidArgument", err)
+		}
+	}
+	if accepted != 1 {
+		t.Fatalf("accepted releases = %d, want 1", accepted)
+	}
+}
+
 func TestServerUpdateChaptersStoresAndReturnsNewCount(t *testing.T) {
 	c := newCatalog(t)
 	ctx := context.Background()
