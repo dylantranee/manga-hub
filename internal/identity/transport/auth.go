@@ -32,18 +32,18 @@ func RegisterAuthRoutes(r gin.IRoutes, accounts *app.Accounts) {
 	r.POST("/api/auth/register", func(c *gin.Context) {
 		var in credentials
 		if err := httpx.DecodeJSON(c, &in); err != nil {
-			httpx.Error(c, http.StatusBadRequest, "invalid_body", "body must be one JSON object")
+			httpx.Error(c, http.StatusBadRequest, httpx.CodeInvalidBody, "body must be one JSON object")
 			return
 		}
 		u, err := accounts.Register(c.Request.Context(), in.Username, in.Password)
 		switch {
 		case errors.Is(err, domain.ErrInvalidInput):
-			httpx.Error(c, http.StatusBadRequest, "invalid_input", "username must be 1 to 32 characters; password at least 8 characters and at most 72 bytes")
+			httpx.Error(c, http.StatusBadRequest, httpx.CodeInvalidInput, "username must be 1 to 32 characters; password at least 8 characters and at most 72 bytes")
 		case errors.Is(err, domain.ErrUsernameTaken):
-			httpx.Error(c, http.StatusConflict, "username_taken", "username is already taken")
+			httpx.Error(c, http.StatusConflict, httpx.CodeUsernameTaken, "username is already taken")
 		case err != nil:
 			_ = c.Error(err)
-			httpx.Error(c, http.StatusInternalServerError, "internal", "internal error")
+			httpx.Error(c, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 		default:
 			c.JSON(http.StatusCreated, gin.H{"user": toJSON(u)})
 		}
@@ -51,18 +51,18 @@ func RegisterAuthRoutes(r gin.IRoutes, accounts *app.Accounts) {
 	r.POST("/api/auth/login", func(c *gin.Context) {
 		var in credentials
 		if err := httpx.DecodeJSON(c, &in); err != nil {
-			httpx.Error(c, http.StatusBadRequest, "invalid_body", "body must be one JSON object")
+			httpx.Error(c, http.StatusBadRequest, httpx.CodeInvalidBody, "body must be one JSON object")
 			return
 		}
 		token, u, err := accounts.Login(c.Request.Context(), in.Username, in.Password)
 		switch {
 		case errors.Is(err, domain.ErrInvalidInput):
-			httpx.Error(c, http.StatusBadRequest, "invalid_input", "username and password are required")
+			httpx.Error(c, http.StatusBadRequest, httpx.CodeInvalidInput, "username and password are required")
 		case errors.Is(err, domain.ErrInvalidCredentials):
-			httpx.Error(c, http.StatusUnauthorized, "invalid_credentials", "invalid username or password")
+			httpx.Error(c, http.StatusUnauthorized, httpx.CodeInvalidCredentials, "invalid username or password")
 		case err != nil:
 			_ = c.Error(err)
-			httpx.Error(c, http.StatusInternalServerError, "internal", "internal error")
+			httpx.Error(c, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 		default:
 			c.JSON(http.StatusOK, gin.H{"token": token, "user": toJSON(u)})
 		}

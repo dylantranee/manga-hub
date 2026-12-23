@@ -288,7 +288,7 @@ func TestBackendErrorsShowAsSentences(t *testing.T) {
 	}{
 		{http.StatusUnauthorized, "invalid_credentials", "invalid username or password", "Wrong username or password."},
 		{http.StatusConflict, "username_taken", "username is already taken", "That username is taken."},
-		{http.StatusBadRequest, "invalid_input", "username must be 1 to 32 characters; password at least 8 characters and at most 72 bytes", "Username: 1 to 32 characters. Password: at least 8 characters."},
+		{http.StatusBadRequest, "invalid_input", "username must be 1 to 32 characters; password at least 8 characters and at most 72 bytes", "Username must be 1 to 32 characters; password at least 8 characters and at most 72 bytes."},
 		{http.StatusBadRequest, "some_new_code", "something went wrong", "Something went wrong."},
 	} {
 		t.Run(tc.code, func(t *testing.T) {

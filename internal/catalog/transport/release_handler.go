@@ -42,12 +42,12 @@ func RegisterReleaseRoute(r gin.IRoutes, requireUser, requireAdmin gin.HandlerFu
 			TotalChapters *int `json:"total_chapters"`
 		}
 		if err := httpx.DecodeJSON(c, &body); err != nil {
-			httpx.Error(c, http.StatusBadRequest, "invalid_body", err.Error())
+			httpx.Error(c, http.StatusBadRequest, httpx.CodeInvalidBody, err.Error())
 			return
 		}
 		// The proto field is int32; larger values would wrap silently.
 		if body.TotalChapters == nil || *body.TotalChapters <= 0 || *body.TotalChapters > math.MaxInt32 {
-			httpx.Error(c, http.StatusBadRequest, "invalid_chapter", "total_chapters must be a positive 32-bit integer")
+			httpx.Error(c, http.StatusBadRequest, httpx.CodeInvalidChapter, "total_chapters must be a positive 32-bit integer")
 			return
 		}
 		m, err := uc.Release(c.Request.Context(), c.Param("id"), *body.TotalChapters)
@@ -64,13 +64,13 @@ func RegisterReleaseRoute(r gin.IRoutes, requireUser, requireAdmin gin.HandlerFu
 func WriteCatalogError(c *gin.Context, err error) {
 	switch {
 	case errors.Is(err, domain.ErrNotFound):
-		httpx.Error(c, http.StatusNotFound, "manga_not_found", "manga not found")
+		httpx.Error(c, http.StatusNotFound, httpx.CodeMangaNotFound, "manga not found")
 	case errors.Is(err, domain.ErrInvalidArgument):
-		httpx.Error(c, http.StatusBadRequest, "invalid_argument", err.Error())
+		httpx.Error(c, http.StatusBadRequest, httpx.CodeInvalidArgument, err.Error())
 	case errors.Is(err, domain.ErrUnavailable):
-		httpx.Error(c, http.StatusServiceUnavailable, "catalog_unavailable", "catalog service unavailable, try again")
+		httpx.Error(c, http.StatusServiceUnavailable, httpx.CodeCatalogUnavailable, "catalog service unavailable, try again")
 	default:
 		_ = c.Error(err)
-		httpx.Error(c, http.StatusInternalServerError, "internal", "internal error")
+		httpx.Error(c, http.StatusInternalServerError, httpx.CodeInternal, "internal error")
 	}
 }
