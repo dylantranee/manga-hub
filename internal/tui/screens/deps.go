@@ -72,12 +72,6 @@ func apiErrorText(e *api.Error) string {
 	if text, ok := friendlyErrors[e.Code]; ok {
 		return text
 	}
-	if e.Code == "invalid_input" {
-		if strings.Contains(e.Message, "characters") {
-			return "Username: 1 to 32 characters. Password: at least 8 characters."
-		}
-		return "Enter a username and password."
-	}
 	return asSentence(e.Message)
 }
 
